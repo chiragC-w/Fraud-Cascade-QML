@@ -77,8 +77,14 @@ def safe_cascade_score(stage1, quantum_fn, combiner, low, high, *, timeout, drif
             second = future.result(timeout=timeout)
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
+        second = np.asarray(second, dtype=float)
+        if second.shape != (int(band.sum()),) or not np.isfinite(second).all() or np.any((second < 0) | (second > 1)):
+            raise ValueError("Invalid quantum probabilities")
         result = np.asarray(stage1).copy()
-        result[band] = combiner.predict_proba(np.column_stack([stage1[band], second]))[:, 1]
+        combined = combiner.predict_proba(np.column_stack([stage1[band], second]))[:, 1]
+        if not np.isfinite(combined).all() or np.any((combined < 0) | (combined > 1)):
+            raise ValueError("Invalid combined probabilities")
+        result[band] = combined
         return result, "quantum"
     except Exception as exc:
         if logger: logger(f"quantum_fallback:{type(exc).__name__}")

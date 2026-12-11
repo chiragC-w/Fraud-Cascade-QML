@@ -20,7 +20,7 @@ from sklearn.preprocessing import RobustScaler
 from sklearn.svm import SVC
 from xgboost import XGBClassifier
 
-from src.common import ROOT, config, set_all_seeds, write_json
+from src.common import ROOT, config, set_all_seeds, write_json, require_unfrozen
 from src.data.prepare import development_data
 from src.reduce.transform import make_reducer
 
@@ -128,12 +128,15 @@ def fit_candidate(name, params, X, y, seed, track, reducer_spec=None):
         prep = RobustScaler()
     model = make_model(name, params, seed, y)
     if name == "isolation_forest":
-        # Train on legitimate fit rows only; held-out fold remains at natural rate.
-        X, y = X[y == 0], y[y == 0]
+        # Match the QSVM representation; only the anomaly estimator excludes frauds.
+        transformed = prep.fit_transform(X, y)
+        model.fit(transformed[y == 0])
+        return ImbPipeline([("prepare", prep), ("model", model)])
     return ImbPipeline([("prepare", prep), ("model", model)]).fit(X, y)
 
 
 def run():
+    require_unfrozen()
     cfg = config()
     seed = cfg["project"]["seed"]
     set_all_seeds(seed)

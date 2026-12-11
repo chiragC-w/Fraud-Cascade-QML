@@ -14,7 +14,7 @@ from sklearn.model_selection import StratifiedKFold
 from sklearn.svm import SVC
 
 from src.baselines.train import sample_fit_rows
-from src.common import ROOT, config, set_all_seeds, write_json
+from src.common import ROOT, config, set_all_seeds, write_json, require_unfrozen
 from src.data.prepare import development_data
 from src.quantum.feature_maps import kernel, states
 from src.reduce.transform import make_reducer
@@ -63,6 +63,7 @@ def verify_shortcut(model, X):
 
 
 def run():
+    require_unfrozen()
     cfg = config()
     set_all_seeds(cfg["project"]["seed"])
     data = development_data()

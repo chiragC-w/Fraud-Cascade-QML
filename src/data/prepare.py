@@ -10,7 +10,7 @@ import pandas as pd
 from sklearn.datasets import make_classification
 from sklearn.model_selection import train_test_split
 
-from src.common import ROOT, config, set_all_seeds, sha256, write_json
+from src.common import ROOT, config, set_all_seeds, sha256, write_json, require_unfrozen
 
 
 SCHEMA = ["Time", *[f"V{i}" for i in range(1, 29)], "Amount", "Class"]
@@ -56,6 +56,7 @@ def split_indices(y: np.ndarray, seed: int, fractions: tuple[float, float, float
 
 
 def prepare() -> dict:
+    require_unfrozen()
     cfg = config()
     set_all_seeds(cfg["project"]["seed"])
     raw = ROOT / cfg["paths"]["raw"]

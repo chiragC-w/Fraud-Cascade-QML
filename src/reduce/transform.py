@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import numpy as np
+from functools import partial
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.decomposition import PCA
 from sklearn.feature_selection import SelectKBest, mutual_info_classif
@@ -51,7 +52,7 @@ class QuantumReducer(BaseEstimator, TransformerMixin):
             self.reducer_ = PCA(n_components=self.k, random_state=self.seed)
             self.reducer_.fit(X)
         elif self.method == "mutual_info":
-            self.reducer_ = SelectKBest(lambda a, b: mutual_info_classif(a, b, random_state=self.seed), k=self.k)
+            self.reducer_ = SelectKBest(partial(mutual_info_classif, random_state=self.seed), k=self.k)
             self.reducer_.fit(X, y)
         elif self.method == "autoencoder":
             self.reducer_ = LegitimateAutoencoder(self.k, self.seed, self.ae_epochs, self.ae_hidden, self.ae_lr).fit(X, y)

@@ -79,7 +79,9 @@ def _bootstrap(y, scores, cfg):
     output = {}
     for name, draws in values.items():
         low, high = np.quantile(draws, [0.025, 0.975])
-        output[name] = {"difference": float(np.mean(draws)), "ci95": [float(low), float(high)],
+        a, b = next((a, b) for a, b in pairs if f"{a}_minus_{b}" == name)
+        observed = average_precision_score(y, scores[a]) - average_precision_score(y, scores[b])
+        output[name] = {"difference": float(observed), "bootstrap_mean_difference": float(np.mean(draws)), "ci95": [float(low), float(high)],
                         "interval_excludes_zero": bool(low > 0 or high < 0)}
     return output
 
@@ -156,9 +158,13 @@ def run(force=False):
         seed_score = probability(model["calibrator"], raw_scores(model, X))
         seed_metrics.append({"seed": seed, "backend": "ideal", "average_precision": float(average_precision_score(y, seed_score))})
     stats = _bootstrap(y, scores, cfg)
+    # Preserve row-level evidence for future audits without rereading the holdout.
+    evidence_path = out / "test_score_evidence.npz"
+    np.savez_compressed(evidence_path, labels=y, amount=amount, **scores)
     frac, mean = calibration_curve(y, scores["cascade_quantum"], n_bins=cfg["evaluation"]["reliability_bins"], strategy="quantile")
     result = {"data_type": manifest["data_type"], "data_sha256": metadata["source_sha256"],
               "backend": "ideal", "freeze_manifest_sha256": marker["manifest_sha256"],
+              "score_evidence": {"file": evidence_path.relative_to(ROOT).as_posix(), "sha256": sha256(evidence_path)},
               "test_rows": len(y), "test_frauds": int(y.sum()), "test_fraud_rate": float(y.mean()),
               "review_fee": cfg["cost"]["review_fee"], "model_metrics": measured,
               "paired_stratified_bootstrap": stats, "bootstrap_resamples": cfg["evaluation"]["bootstrap_resamples"],

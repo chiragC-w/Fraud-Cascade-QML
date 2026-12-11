@@ -41,7 +41,7 @@ def run():
         lines.append(f"| {name} | {m['recall_at_fpr_limit']:.6f} | {m['precision_top_alerts']:.6f} | {m['mcc']:.6f} | {m['brier']:.6f} | {m['confusion_matrix']} |")
     lines += ["", "## Paired stratified bootstrap", "",
               f"Resamples: {result['bootstrap_resamples']}. A difference is treated as supported only when its 95% interval excludes zero.", "",
-              "| AP difference | Mean difference | 95% interval | Excludes zero |", "|---|---:|---:|---|"]
+              "| AP difference | Difference (observed in new runs; bootstrap mean in historical runs) | 95% interval | Excludes zero |", "|---|---:|---:|---|"]
     for name, stat in result["paired_stratified_bootstrap"].items():
         lines.append(f"| {name} | {stat['difference']:.6f} | [{stat['ci95'][0]:.6f}, {stat['ci95'][1]:.6f}] | {stat['interval_excludes_zero']} |")
     lines += [""]

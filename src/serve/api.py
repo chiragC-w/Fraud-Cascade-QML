@@ -9,7 +9,7 @@ import joblib
 import numpy as np
 import pandas as pd
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
 from src.baselines.train import _score
 from src.common import ROOT, config, sha256
@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 
 class Transaction(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False, extra="forbid")
     Time: float = Field(ge=0)
     Amount: float = Field(ge=0)
     V: list[float] = Field(min_length=28, max_length=28)

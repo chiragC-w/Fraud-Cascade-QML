@@ -21,6 +21,13 @@ def config():
     return yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
 
 
+def require_unfrozen():
+    """Training/preparation must never overwrite an evaluated experiment."""
+    reports = ROOT / config()["paths"]["reports"]
+    if any((reports / name).exists() for name in ("freeze_marker.json", "evaluation_started.json", "results.json")):
+        raise RuntimeError("Frozen experiment: use an isolated new experiment directory before preparing or training")
+
+
 def set_all_seeds(seed: int):
     random.seed(seed)
     np.random.seed(seed)
