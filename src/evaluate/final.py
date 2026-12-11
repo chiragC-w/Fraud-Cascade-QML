@@ -160,9 +160,6 @@ def run(force=False):
     # Preserve row-level evidence for future audits without rereading the holdout.
     evidence_path = out / "test_score_evidence.npz"
     np.savez_compressed(evidence_path, row_indices=split["test"], labels=y, amount=amount, **scores, **seed_scores)
-    stats, ap_intervals = _bootstrap(y, scores, cfg, include_intervals=True)
-    for name, interval in ap_intervals.items():
-        measured[name]["average_precision_ci95"] = interval
     frac, mean = calibration_curve(y, scores["cascade_quantum"], n_bins=cfg["evaluation"]["reliability_bins"], strategy="quantile")
     result = {"data_type": manifest["data_type"], "data_sha256": metadata["source_sha256"],
               "split_method": metadata.get("split_method", "stratified"),
@@ -170,13 +167,38 @@ def run(force=False):
               "score_evidence": {"file": evidence_path.relative_to(ROOT).as_posix(), "sha256": sha256(evidence_path)},
               "test_rows": len(y), "test_frauds": int(y.sum()), "test_fraud_rate": float(y.mean()),
               "review_fee": cfg["cost"]["review_fee"], "model_metrics": measured,
-              "paired_stratified_bootstrap": stats, "bootstrap_resamples": cfg["evaluation"]["bootstrap_resamples"],
+              "bootstrap_resamples": cfg["evaluation"]["bootstrap_resamples"],
               "quantum_seeds": seed_metrics, "cascade_band": {"quantum_rows": int(qband.sum()), "quantum_frauds": int(y[qband].sum()),
                                                      "rbf_rows": int(rband.sum()), "rbf_frauds": int(y[rband].sum())},
               "reliability": {"predicted": mean.tolist(), "observed": frac.tolist()},
               "state_memory_bytes": memory_bytes_per_state(quantum_model["reducer"].k),
               "quantum_single_transaction_seconds": single_transaction_seconds,
               "quantum_training_kernel_seconds": quantum_model["train_kernel_seconds"]}
+    write_json(out / "evaluation_pending.json", result)
+    return resume_evidence()
+
+
+def resume_evidence():
+    cfg = config()
+    out = ROOT / cfg["paths"]["reports"]
+    if (out / "results.json").exists():
+        raise RuntimeError("Results already saved; no reevaluation")
+    result = json.loads((out / "evaluation_pending.json").read_text())
+    if sha256(out / "model_manifest.json") != result["freeze_manifest_sha256"]:
+        raise RuntimeError("Frozen manifest changed")
+    manifest = json.loads((out / "model_manifest.json").read_text())
+    for relative, digest in manifest["artifacts"].items():
+        if sha256(ROOT / relative) != digest:
+            raise RuntimeError(f"Frozen artifact changed: {relative}")
+    path = ROOT / result["score_evidence"]["file"]
+    if sha256(path) != result["score_evidence"]["sha256"]:
+        raise RuntimeError("Saved score evidence changed")
+    with np.load(path) as saved:
+        scores = {name: saved[name] for name in result["model_metrics"]}
+        stats, intervals = _bootstrap(saved["labels"], scores, cfg, include_intervals=True)
+    result["paired_stratified_bootstrap"] = stats
+    for name, interval in intervals.items():
+        result["model_metrics"][name]["average_precision_ci95"] = interval
     write_json(out / "results.json", result)
     return result
 
@@ -184,5 +206,6 @@ def run(force=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--force-rerun-with-new-freeze", action="store_true")
+    parser.add_argument("--resume-evidence", action="store_true")
     args = parser.parse_args()
-    print(run(args.force_rerun_with_new_freeze)["data_type"])
+    print((resume_evidence() if args.resume_evidence else run(args.force_rerun_with_new_freeze))["data_type"])

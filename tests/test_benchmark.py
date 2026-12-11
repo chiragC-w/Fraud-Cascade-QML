@@ -63,3 +63,43 @@ def test_full_rbf_cap_is_fit_only_and_stratified(monkeypatch):
     assert observed == {'rows':100, 'frauds':10}
     assert model['model'].cache_size == 128
     assert len(train._score(model, X)) == 400
+
+
+def test_chunked_qsvm_matches_full_kernel():
+    from sklearn.svm import SVC
+    from src.quantum.feature_maps import states
+    from src.hybrid.qsvm import chunked_kernel_scores
+    from src.common import config
+    cfg = config()
+    cfg['quantum']['chunk_rows'] = 3
+    X = np.random.default_rng(42).normal(size=(15, 4))*.1
+    psi = states(X)
+    K = abs(psi.conj()@psi.T)**2
+    svc = SVC(kernel='precomputed').fit(K, np.array([0,1,0]*5))
+    assert np.allclose(chunked_kernel_scores(svc, psi, X, cfg), svc.decision_function(K), atol=1e-10)
+
+
+def test_training_checkpoint_reuses_work_and_rejects_changed_identity(tmp_path, monkeypatch):
+    from src import checkpoints
+    monkeypatch.setattr(checkpoints, 'ROOT', tmp_path)
+    monkeypatch.setattr(checkpoints, 'config', lambda: {'project': {'training_checkpoints': True}})
+    monkeypatch.setattr(checkpoints, 'require_unfrozen', lambda: None)
+    monkeypatch.setattr(checkpoints, 'identity', lambda: {'config': 'first'})
+    assert checkpoints.cached('fold', lambda: 42) == 42
+    assert checkpoints.cached('fold', lambda: pytest.fail('recomputed completed fold')) == 42
+    monkeypatch.setattr(checkpoints, 'identity', lambda: {'config': 'changed'})
+    with pytest.raises(RuntimeError, match='provenance'):
+        checkpoints.cached('fold', lambda: 12)
+
+
+def test_completed_stage_is_not_executed_again(tmp_path):
+    from src.benchmark_state import stage, atomic_json
+    from src.benchmark import digest
+    (tmp_path/'reports').mkdir()
+    output = tmp_path/'reports/selection.json'
+    output.write_text('{}')
+    atomic_json(tmp_path/'checkpoints/stages/not.a.real.module.json', {'outputs': {'reports/selection.json': digest(output)}})
+    stage(tmp_path, 'not.a.real.module', tmp_path, digest)
+    output.write_text('{"changed":true}')
+    with pytest.raises(RuntimeError, match='artifact changed'):
+        stage(tmp_path, 'not.a.real.module', tmp_path, digest)

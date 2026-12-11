@@ -14,6 +14,7 @@ from sklearn.model_selection import StratifiedKFold
 from sklearn.svm import SVC
 
 from src.baselines.train import sample_fit_rows
+from src.checkpoints import cached
 from src.common import ROOT, config, set_all_seeds, write_json, require_unfrozen
 from src.data.prepare import development_data
 from src.quantum.feature_maps import kernel, states
@@ -62,6 +63,17 @@ def verify_shortcut(model, X):
     return float(np.max(np.abs(direct - fast)))
 
 
+def chunked_kernel_scores(svc, train_states, Z, cfg):
+    """Same fidelity-kernel decisions, bounded by chunk_rows instead of fold size."""
+    values = []
+    chunk = cfg["quantum"]["chunk_rows"]
+    for start in range(0, len(Z), chunk):
+        held = states(Z[start:start+chunk], cfg["quantum"]["reps"], cfg["quantum"]["primary_map"])
+        K = np.abs(held.conj() @ train_states.T) ** 2
+        values.append(svc.decision_function(K))
+    return np.concatenate(values)
+
+
 def run():
     require_unfrozen()
     cfg = config()
@@ -83,18 +95,23 @@ def run():
     for (method, k, gamma), selected_C in grouped.items():
                 began = time.perf_counter()
                 fold_scores = {C: [] for C in selected_C}
-                for fit_rows, held_rows in folds:
-                    rows = sample_fit_rows(y[fit_rows], cfg["project"]["seed"], cfg["baselines"]["undersample_ratio"])
-                    fit_X, fit_y = X[fit_rows][rows], y[fit_rows][rows]
-                    reducer = make_reducer(method, k, gamma, cfg["project"]["seed"]).fit(fit_X, fit_y)
-                    Z_train, Z_hold = reducer.transform(fit_X), reducer.transform(X[held_rows])
-                    train_states = states(Z_train, cfg["quantum"]["reps"], cfg["quantum"]["primary_map"])
-                    hold_states = states(Z_hold, cfg["quantum"]["reps"], cfg["quantum"]["primary_map"])
-                    K_train = np.abs(train_states.conj() @ train_states.T) ** 2
-                    K_hold = np.abs(hold_states.conj() @ train_states.T) ** 2
+                for fold_id, (fit_rows, held_rows) in enumerate(folds):
+                    def compute_fold():
+                        rows = sample_fit_rows(y[fit_rows], cfg["project"]["seed"], cfg["baselines"]["undersample_ratio"])
+                        fit_X, fit_y = X[fit_rows][rows], y[fit_rows][rows]
+                        reducer = make_reducer(method, k, gamma, cfg["project"]["seed"]).fit(fit_X, fit_y)
+                        Z_train, Z_hold = reducer.transform(fit_X), reducer.transform(X[held_rows])
+                        train_states = states(Z_train, cfg["quantum"]["reps"], cfg["quantum"]["primary_map"])
+                        K_train = np.abs(train_states.conj() @ train_states.T) ** 2
+                        values = {}
+                        for C in selected_C:
+                            svc = SVC(kernel="precomputed", C=C, class_weight="balanced", random_state=cfg["project"]["seed"]).fit(K_train, fit_y)
+                            decision = chunked_kernel_scores(svc, train_states, Z_hold, cfg)
+                            values[C] = float(average_precision_score(y[held_rows], decision))
+                        return values
+                    values = cached(f"qsvm/{method}/{k}/{gamma}/{selected_C}/fold-{fold_id}", compute_fold)
                     for C in selected_C:
-                        svc = SVC(kernel="precomputed", C=C, class_weight="balanced", random_state=cfg["project"]["seed"]).fit(K_train, fit_y)
-                        fold_scores[C].append(average_precision_score(y[held_rows], svc.decision_function(K_hold)))
+                        fold_scores[C].append(values[C])
                 for C, scores in fold_scores.items():
                     item = {"method": method, "k": k, "gamma": gamma, "C": C,
                             "fold_average_precision": scores, "mean_average_precision": float(np.mean(scores)),
@@ -111,7 +128,7 @@ def run():
     models.mkdir(exist_ok=True)
     seed_results = []
     for seed in cfg["project"]["seeds"]:
-        model = fit_qsvm(X, y, best["method"], best["k"], best["gamma"], best["C"], seed)
+        model = cached(f"qsvm/final-seed-{seed}", lambda: fit_qsvm(X, y, best["method"], best["k"], best["gamma"], best["C"], seed))
         score = raw_scores(model, Xv)
         calibrator = LogisticRegression(random_state=seed).fit(score.reshape(-1, 1), yv)
         model["calibrator"] = calibrator

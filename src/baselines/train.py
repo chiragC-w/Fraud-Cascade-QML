@@ -22,6 +22,7 @@ from xgboost import XGBClassifier
 
 from src.common import ROOT, config, set_all_seeds, write_json, require_unfrozen
 from src.data.prepare import development_data
+from src.checkpoints import cached
 from src.reduce.transform import make_reducer
 
 
@@ -165,16 +166,18 @@ def run():
                 folds = StratifiedKFold(cfg["data"]["cv_folds"], shuffle=True, random_state=seed)
                 scores = []
                 began = time.perf_counter()
-                for fit_rows, held_rows in folds.split(X, y):
-                    model = fit_candidate(name, params, X[fit_rows], y[fit_rows], seed + trial, track, reducer_spec)
-                    scores.append(average_precision_score(y[held_rows], _score(model, X[held_rows])))
+                for fold_id, (fit_rows, held_rows) in enumerate(folds.split(X, y)):
+                    def compute_fold():
+                        model = fit_candidate(name, params, X[fit_rows], y[fit_rows], seed + trial, track, reducer_spec)
+                        return float(average_precision_score(y[held_rows], _score(model, X[held_rows])))
+                    scores.append(cached(f"baseline/{track}/{name}/{trial}/fold-{fold_id}", compute_fold))
                 entry = {"trial": trial, "params": params, "fold_average_precision": scores,
                          "mean_average_precision": float(np.mean(scores)), "seconds": time.perf_counter() - began}
                 trials.append(entry)
                 print(f"{track}/{name}: trial {trial + 1}/{cfg['baselines']['trials']} complete", flush=True)
                 if best is None or entry["mean_average_precision"] > best["mean_average_precision"]:
                     best = entry
-            final = fit_candidate(name, best["params"], X, y, seed, track, reducer_spec)
+            final = cached(f"baseline/{track}/{name}/final", lambda: fit_candidate(name, best["params"], X, y, seed, track, reducer_spec))
             path = model_dir / f"{track}_{name}.joblib"
             joblib.dump(final, path)
             score = _score(final, Xv)
@@ -190,11 +193,13 @@ def run():
     for trial in range(cfg["baselines"]["trials"]):
         seed_trial = seed + trial
         fold_scores = []
-        for fit_rows, held_rows in StratifiedKFold(cfg["data"]["cv_folds"], shuffle=True, random_state=seed).split(X, y):
-            model = ImbPipeline([("scale", RobustScaler()), ("smote", SMOTE(random_state=seed_trial)),
-                                 ("model", LogisticRegression(C=best_logistic["C"], max_iter=1000, random_state=seed_trial))])
-            model.fit(X[fit_rows], y[fit_rows])
-            fold_scores.append(float(average_precision_score(y[held_rows], model.predict_proba(X[held_rows])[:, 1])))
+        for fold_id, (fit_rows, held_rows) in enumerate(StratifiedKFold(cfg["data"]["cv_folds"], shuffle=True, random_state=seed).split(X, y)):
+            def compute_smote():
+                model = ImbPipeline([("scale", RobustScaler()), ("smote", SMOTE(random_state=seed_trial)),
+                                     ("model", LogisticRegression(C=best_logistic["C"], max_iter=1000, random_state=seed_trial))])
+                model.fit(X[fit_rows], y[fit_rows])
+                return float(average_precision_score(y[held_rows], model.predict_proba(X[held_rows])[:, 1]))
+            fold_scores.append(cached(f"smote/{trial}/fold-{fold_id}", compute_smote))
         smote_trials.append({"seed": seed_trial, "fold_average_precision": fold_scores, "mean_average_precision": float(np.mean(fold_scores))})
     write_json(out / "smote_comparison.json", {"data_type": json.loads((ROOT / cfg["paths"]["processed"] / "data_metadata.json").read_text())["data_type"],
                                                 "comparison": "fold-local SMOTE plus logistic regression", "trials": smote_trials})

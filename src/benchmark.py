@@ -17,63 +17,87 @@ def digest(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def benchmark(run_id, csv, trials=50, bounded=False, split_reference=None):
+def benchmark(run_id, csv, trials=50, bounded=False, split_reference=None, resume=False):
     import yaml
-    csv = Path(csv).resolve()
-    if not csv.is_file():
-        raise FileNotFoundError(csv)
-    ignored = subprocess.run(['git', 'check-ignore', '-v', str(csv)], cwd=SOURCE, capture_output=True, text=True)
-    if ignored.returncode:
-        raise ValueError('Raw CSV must be gitignored before benchmarking')
-    raw_hash = digest(csv)
     root = run_path(run_id)
-    root.parent.mkdir(exist_ok=True)
-    root.mkdir(exist_ok=False)
-    source_hashes = {p.relative_to(SOURCE).as_posix(): digest(p) for p in (SOURCE/'src').rglob('*.py')}
-    packages = subprocess.check_output([sys.executable, '-m', 'pip', 'freeze'], text=True)
-    children = []
-    for split in ('stratified', 'time_ordered'):
-        child = root / split
-        for folder in ('configs', 'data/raw', 'data/processed', 'models', 'reports/figures', 'docs', 'logs'):
-            (child/folder).mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(csv, child/'data/raw/creditcard.csv')
-        if digest(child/'data/raw/creditcard.csv') != raw_hash:
-            raise RuntimeError('CSV changed while copying')
-        cfg = yaml.safe_load((SOURCE/'configs/experiment.yaml').read_text())
-        cfg['project'].update(run_id=f'{run_id}/{split}', profile='ULB-benchmark')
-        cfg['data'].update(require_real=True, raw_sha256=raw_hash, split_method=split)
-        cfg['baselines']['trials'] = trials
-        cfg['quantum']['trials'] = trials
-        if bounded:
-            cfg['data']['cv_folds'] = 3
-            cfg['project']['seeds'] = [42, 43, 44]
-            cfg['baselines'].update(full_rbf_max_rows=15000, svm_cache_mb=128, n_jobs=4)
-            cfg['project']['compute_budget'] = '3-fold CV; 15,000-row stratified cap only for full-feature RBF-SVM; cache 128 MB; 4 estimator workers; BLAS/Torch threads 2'
-
-        (child/'configs/experiment.yaml').write_text(yaml.safe_dump(cfg, sort_keys=False), encoding='utf-8')
-        (child/'source_hashes.json').write_text(json.dumps(source_hashes, indent=2), encoding='utf-8')
-        (child/'requirements.resolved.txt').write_text(packages, encoding='utf-8')
-        children.append(child)
-    plan = {'created_utc': datetime.now(timezone.utc).isoformat(), 'raw_sha256': raw_hash,
-            'gitignore_evidence': ignored.stdout.strip(), 'source_hashes': source_hashes,
-            'trials_per_model': trials, 'bounded': bounded, 'bootstrap_resamples': 2000,
-            'test_policy': 'Freeze both split experiments before either evaluation; no retuning after test.',
-            'split_caveat': 'Same source rows participate in different roles across splits; these are robustness views, not independent replications.',
-            'config_hashes': {c.name: digest(c/'configs/experiment.yaml') for c in children}}
-    (root/'preregistration.json').write_text(json.dumps(plan, indent=2), encoding='utf-8')
-    print(f'Preregistered {root}; CSV SHA-256 {raw_hash}', flush=True)
+    if (root/'cancelled.json').exists():
+        raise RuntimeError('Cancelled runs cannot be resumed')
+    if resume:
+        plan = json.loads((root/'preregistration.json').read_text())
+        source_hashes = plan['source_hashes']
+        raw_hash = plan['raw_sha256']
+        split_reference = plan.get('split_reference')
+        children = [root/name for name in ('stratified', 'time_ordered')]
+        packages = subprocess.check_output([sys.executable, '-m', 'pip', 'freeze'], text=True)
+        for child in children:
+            if (child/'requirements.resolved.txt').read_text() != packages:
+                raise RuntimeError('Resume package environment differs from registration')
+    else:
+        csv = Path(csv).resolve()
+        if not csv.is_file():
+            raise FileNotFoundError(csv)
+        ignored = subprocess.run(['git', 'check-ignore', '-v', str(csv)], cwd=SOURCE, capture_output=True, text=True)
+        if ignored.returncode:
+            raise ValueError('Raw CSV must be gitignored before benchmarking')
+        raw_hash = digest(csv)
+        root = run_path(run_id)
+        root.parent.mkdir(exist_ok=True)
+        root.mkdir(exist_ok=False)
+        source_hashes = {p.relative_to(SOURCE).as_posix(): digest(p) for p in (SOURCE/'src').rglob('*.py')}
+        packages = subprocess.check_output([sys.executable, '-m', 'pip', 'freeze'], text=True)
+        children = []
+        for split in ('stratified', 'time_ordered'):
+            child = root / split
+            for folder in ('configs', 'data/raw', 'data/processed', 'models', 'reports/figures', 'docs', 'logs'):
+                (child/folder).mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(csv, child/'data/raw/creditcard.csv')
+            if digest(child/'data/raw/creditcard.csv') != raw_hash:
+                raise RuntimeError('CSV changed while copying')
+            cfg = yaml.safe_load((SOURCE/'configs/experiment.yaml').read_text())
+            cfg['project'].update(run_id=f'{run_id}/{split}', profile='ULB-benchmark', training_checkpoints=True)
+            cfg['data'].update(require_real=True, raw_sha256=raw_hash, split_method=split)
+            cfg['baselines']['trials'] = trials
+            cfg['quantum']['trials'] = trials
+            if bounded:
+                cfg['data']['cv_folds'] = 3
+                cfg['project']['seeds'] = [42, 43, 44]
+                cfg['baselines'].update(full_rbf_max_rows=15000, svm_cache_mb=128, n_jobs=4)
+                cfg['project']['compute_budget'] = '3-fold CV; 15,000-row stratified cap only for full-feature RBF-SVM; cache 128 MB; 4 estimator workers; BLAS/Torch threads 2'
+    
+            (child/'configs/experiment.yaml').write_text(yaml.safe_dump(cfg, sort_keys=False), encoding='utf-8')
+            (child/'source_hashes.json').write_text(json.dumps(source_hashes, indent=2), encoding='utf-8')
+            (child/'requirements.resolved.txt').write_text(packages, encoding='utf-8')
+            children.append(child)
+        plan = {'created_utc': datetime.now(timezone.utc).isoformat(), 'raw_sha256': raw_hash,
+                'gitignore_evidence': ignored.stdout.strip(), 'source_hashes': source_hashes,
+                'split_reference': str(Path(split_reference).resolve()) if split_reference else None,
+                'budget_deviations': ['15 instead of 50 trials', '3 instead of 5 folds', '3 instead of 5 quantum seeds', 'Full-feature RBF-SVM stratified training cap 15000; cache 128 MB', 'Held-fold QSVM scoring chunked at 256 rows; identical kernel, no row reduction', 'No new circuit/scaling diagnostic sweep; requested predictive benchmark only'],
+                'trials_per_model': trials, 'bounded': bounded, 'bootstrap_resamples': 2000,
+                'test_policy': 'Freeze both split experiments before either evaluation; no retuning after test.',
+                'split_caveat': 'Same source rows participate in different roles across splits; these are robustness views, not independent replications.',
+                'config_hashes': {c.name: digest(c/'configs/experiment.yaml') for c in children}}
+        (root/'preregistration.json').write_text(json.dumps(plan, indent=2), encoding='utf-8')
+        print(f'Preregistered {root}; CSV SHA-256 {raw_hash}', flush=True)
+    # OS releases this lock even if the controller crashes.
+    controller_lock = (root/'controller.lock').open('a+b')
+    if controller_lock.tell() == 0:
+        controller_lock.write(b'0')
+        controller_lock.flush()
+    controller_lock.seek(0)
+    if os.name == 'nt':
+        import msvcrt
+        msvcrt.locking(controller_lock.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(controller_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     def stage(child, module):
         if digest(child/'configs/experiment.yaml') != plan['config_hashes'][child.name]:
             raise RuntimeError('Preregistered config changed')
         for relative, sha in source_hashes.items():
             if digest(SOURCE/relative) != sha:
                 raise RuntimeError(f'Preregistered source changed: {relative}')
-        print(f'{child.name}: {module}', flush=True)
-        env = {**os.environ, 'CODERED_RUN_ROOT': str(child.resolve()), 'PYTHONUNBUFFERED': '1',
-               'OMP_NUM_THREADS': '2', 'MKL_NUM_THREADS': '2', 'OPENBLAS_NUM_THREADS': '2'}
-        with (child/'logs'/f'{module}.log').open('x', encoding='utf-8') as log:
-            subprocess.run([sys.executable, '-m', f'src.{module}'], cwd=SOURCE, env=env,
-                           stdout=log, stderr=subprocess.STDOUT, check=True)
+        from src.benchmark_state import stage as checkpoint_stage
+        checkpoint_stage(child, module, SOURCE, digest)
     for child in children:
         stage(child, 'data.prepare')
     if split_reference:
@@ -117,6 +141,7 @@ def benchmark(run_id, csv, trials=50, bounded=False, split_reference=None):
     lines += ['Source: each split reports/results.json and reports/test_score_evidence.npz. All baseline results and thresholds are retained.',
               'The full-feature RBF-SVM uses a 15,000-row stratified cap in bounded runs; other full-strength models use the full training fold. This is a resource-limited comparison.',
               'The two split experiments share source rows and are not independent replications. Validation is reused for calibration, routing and thresholds; no post-test changes were made.']
+    lines += ['', '## Budget deviations', '', *['- '+item for item in plan.get('budget_deviations', [])]]
     (root/'benchmark.md').write_text('\n'.join(lines)+'\n', encoding='utf-8')
     print(f'Completed {root}/benchmark.md', flush=True)
 
@@ -124,11 +149,14 @@ def benchmark(run_id, csv, trials=50, bounded=False, split_reference=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run-id', required=True)
-    parser.add_argument('--csv', required=True)
+    parser.add_argument('--csv')
+    parser.add_argument('--resume', action='store_true')
     parser.add_argument('--trials', type=int, default=50)
     parser.add_argument('--bounded', action='store_true')
     parser.add_argument('--split-reference')
     args = parser.parse_args()
     if args.trials < 1:
         parser.error('trials must be positive')
-    benchmark(args.run_id, args.csv, args.trials, args.bounded, args.split_reference)
+    if not args.resume and not args.csv:
+        parser.error('--csv is required for a new run')
+    benchmark(args.run_id, args.csv, args.trials, args.bounded, args.split_reference, args.resume)
