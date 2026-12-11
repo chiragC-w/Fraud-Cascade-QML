@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
 import time
 
 import joblib
@@ -14,7 +13,7 @@ from sklearn.metrics import (average_precision_score, brier_score_loss, confusio
                              roc_auc_score, roc_curve)
 
 from src.baselines.train import _score
-from src.common import ROOT, config, sha256, write_json
+from src.common import ROOT, config, sha256, write_json, provenance
 from src.hybrid.cascade import cascade_scores, expected_cost, probability
 from src.hybrid.qsvm import raw_scores
 from src.quantum.feature_maps import memory_bytes_per_state
@@ -85,7 +84,11 @@ def _bootstrap(y, scores, cfg):
 def run(force=False):
     cfg, manifest, marker = _verify_freeze(force)
     out = ROOT / cfg["paths"]["reports"]
-    write_json(out / "evaluation_started.json", {"manifest_sha256": marker["manifest_sha256"], "freeze_version": marker["version"]})
+    # Exclusive creation reserves holdout access even if two evaluators race.
+    with (out / "evaluation_started.json").open("x", encoding="utf-8") as stream:
+        json.dump({"manifest_sha256": marker["manifest_sha256"], "freeze_version": marker["version"],
+                   "provenance": provenance()}, stream, indent=2)
+
     # Deliberately below the freeze verification and one-time-start marker.
     processed = ROOT / cfg["paths"]["processed"]
     metadata = json.loads((processed / "data_metadata.json").read_text())

@@ -4,7 +4,6 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
-import shutil
 
 import joblib
 import numpy as np
@@ -172,7 +171,8 @@ def run(new_freeze=False):
     files = baseline_paths + seed_models + [stage_path, q_path, reducer_path, scaler_path, matrix_path, rbf_path, cal_path, ROOT / "configs" / "experiment.yaml",
              ROOT / cfg["paths"]["processed"] / "split_indices.npz",
              ROOT / cfg["paths"]["processed"] / "features.npz",
-             ROOT / cfg["paths"]["processed"] / "development_labels.npz", out / "cascade_validation.json"]
+             ROOT / cfg["paths"]["processed"] / "development_labels.npz",
+             ROOT / cfg["paths"]["processed"] / "data_metadata.json", out / "cascade_validation.json"]
     for name in ("source_hashes.json", "requirements.resolved.txt"):
         if (ROOT / name).exists():
             files.append(ROOT / name)

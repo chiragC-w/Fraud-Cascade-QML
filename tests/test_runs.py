@@ -50,3 +50,17 @@ def test_evaluation_cannot_be_reopened_with_force(tmp_path, monkeypatch):
     monkeypatch.setattr(final, "ROOT", tmp_path)
     with pytest.raises(RuntimeError, match="already started"):
         final._verify_freeze(True)
+
+
+def test_concurrent_evaluator_cannot_overwrite_start_marker(tmp_path, monkeypatch):
+    from src.evaluate import final
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    marker = reports / "evaluation_started.json"
+    marker.write_text('{"owner":"first evaluator"}')
+    monkeypatch.setattr(final, "ROOT", tmp_path)
+    monkeypatch.setattr(final, "_verify_freeze", lambda force: (
+        {"paths": {"reports": "reports"}}, {}, {"manifest_sha256": "test", "version": 1}))
+    with pytest.raises(FileExistsError):
+        final.run()
+    assert json.loads(marker.read_text()) == {"owner": "first evaluator"}
