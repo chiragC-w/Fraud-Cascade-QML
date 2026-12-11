@@ -66,7 +66,7 @@ def run():
               ap_text,
               f"At the frozen cost threshold, classical Stage 1 cost {stage_cost:.2f}; full-strength XGBoost cost {xgboost_cost:.2f} on this test. Stage 1 was selected for validation AP, not test cost.",
               f"Quantum band: {band['quantum_rows']} transactions, including {band['quantum_frauds']} frauds. RBF control band: {band['rbf_rows']} transactions, including {band['rbf_frauds']} frauds.",
-              f"The quantum band covered {band['quantum_rows'] / result['test_rows']:.1%} of test transactions, so it provided little routing reduction on this synthetic split.",
+              f"The quantum band covered {band['quantum_rows'] / result['test_rows']:.1%} of test transactions, so it provided little routing reduction on this split.",
               "A small number of frauds in a band makes its comparison weak. The Stage-1 score is used if the quantum stage fails, times out, or triggers drift fallback.",
               "", "## Other metrics", "",
               "All thresholds and five seed results are in `results.json`.",
@@ -77,7 +77,7 @@ def run():
               f"The selected {selection['k']}-qubit ideal fidelity kernel is classically easy to simulate. No quantum advantage is claimed.",
               f"The test set has {result['test_frauds']} frauds; one more or fewer detected fraud changes recall by {1 / result['test_frauds']:.1%}. The cascade band has still fewer.",
               "The ULB data, if provided, cover only two days and may not transfer to other fraud patterns. Synthetic results do not measure real fraud-detection accuracy.",
-              "Time-ordered split indices were saved, but a separate time-ordered performance run was not made. It needs its own isolated freeze and one-time test evaluation.",
+              f"Evaluated split: {result.get('split_method', 'stratified')}. Each split has its own frozen experiment; results must not be used to retune another split.",
               "PCA on V1–V28 mostly selects high-variance directions; high variance need not be fraud-relevant.",
               "Bandwidth tuning changes kernel concentration. If pairwise values crowd together, the classifier has little discrimination (Thanasilp et al.; Shaydulin and Wild).", ""]
     if stats:
@@ -100,6 +100,14 @@ def run():
         lines += ["", "| Nyström landmarks | Rows | Fit s | Score s | Validation AP |", "|---:|---:|---:|---:|---:|"]
         for item in scaling["nystrom"]:
             lines.append(f"| {item['landmarks']} | {item['rows']} | {item['fit_seconds']:.4f} | {item['score_seconds']:.4f} | {item['validation_average_precision']:.6f} |")
+    lines += ["", "## PR-AUC intervals and operational counts", "",
+              "PR-AUC means average precision. Intervals are 95% stratified percentile bootstrap intervals, conditional on the fitted model and observed class counts; they do not account for temporal dependence.", "",
+              "| Model | AP | 95% interval | Recall | False positives | Cost |",
+              "|---|---:|---|---:|---:|---:|"]
+    for name, m in metrics.items():
+        interval = m.get("average_precision_ci95")
+        interval_text = f"[{interval[0]:.6f}, {interval[1]:.6f}]" if interval else "not saved"
+        lines.append(f"| {name} | {m['average_precision']:.6f} | {interval_text} | {m['recall']:.6f} | {m['confusion_matrix'][0][1]} | {m['expected_cost']:.2f} |")
     (out / "performance_report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     reliability = result["reliability"]
     fig, ax = plt.subplots(figsize=(5, 5))

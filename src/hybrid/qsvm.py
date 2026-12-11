@@ -100,6 +100,7 @@ def run():
                             "fold_average_precision": scores, "mean_average_precision": float(np.mean(scores)),
                             "seconds": time.perf_counter() - began, "backend": "ideal"}
                     trials.append(item)
+                    print(f"QSVM: trial {len(trials)}/{cfg['quantum']['trials']} complete", flush=True)
                     if best is None or item["mean_average_precision"] > best["mean_average_precision"]:
                         best = item
     out = ROOT / cfg["paths"]["reports"]

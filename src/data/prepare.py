@@ -61,6 +61,10 @@ def prepare() -> dict:
     set_all_seeds(cfg["project"]["seed"])
     raw = ROOT / cfg["paths"]["raw"]
     synthetic = not raw.exists()
+    if cfg["data"].get("require_real") and synthetic:
+        raise FileNotFoundError("Explicit real-data run requires its CSV; synthetic fallback is disabled")
+    if cfg["data"].get("raw_sha256") and sha256(raw) != cfg["data"]["raw_sha256"]:
+        raise RuntimeError("Raw CSV does not match the preregistered SHA-256")
     frame = synthetic_data(cfg["data"]["synthetic_rows"], cfg["data"]["synthetic_fraud_rate"], cfg["data"]["split_seed"]) if synthetic else pd.read_csv(raw)
     validate(frame)
     duplicate_mask = frame.duplicated(keep="first")
@@ -75,6 +79,11 @@ def prepare() -> dict:
     a = int(len(y) * cfg["data"]["train_fraction"])
     b = int(len(y) * (cfg["data"]["train_fraction"] + cfg["data"]["validation_fraction"]))
     ordered = {"train": time_order[:a], "validation": time_order[a:b], "test": time_order[b:]}
+    split_method = cfg["data"].get("split_method", "stratified")
+    if split_method == "time_ordered":
+        splits = ordered
+    elif split_method != "stratified":
+        raise ValueError(f"Unknown split method: {split_method}")
     out = ROOT / cfg["paths"]["processed"]
     out.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(out / "split_indices.npz", **splits)
@@ -88,9 +97,9 @@ def prepare() -> dict:
             "source_sha256": source_hash, "raw_sha256": None if synthetic else source_hash, "rows_after_dedup": len(y),
             "frauds_total_before_split": int(y.sum()), "exact_duplicates_removed": duplicates,
             "duplicate_frauds_removed": duplicate_frauds, "feature_columns": list(features(frame, cfg["data"]["time_period_seconds"]).columns),
-            "do_nothing_accuracy": float(1 - y.mean()), "split_seed": cfg["data"]["split_seed"]}
+            "do_nothing_accuracy": float(1 - y.mean()), "split_seed": cfg["data"]["split_seed"], "split_method": split_method}
     write_json(out / "data_metadata.json", meta)
-    card = f"# Data card\n\nData type: **{meta['data_type']}**.\n\nRows after exact deduplication: {len(y)}. Fraud rows: {int(y.sum())}. Exact duplicates removed: {duplicates}, including {duplicate_frauds} frauds.\n\nSource SHA-256: `{meta['source_sha256']}` (generated CSV content for synthetic data, raw file for ULB). Missing/nonfinite values: none after validation.\n\nThe split is stratified 60/20/20 with seed {cfg['data']['split_seed']}; indices are saved and reused. A separate time ordered 60/20/20 split is saved for robustness. No validation or test resampling occurs.\n\n`Time` is elapsed seconds from the first transaction, **not actual clock time**. Its sine/cosine transform uses a 24-hour period. `Amount` is transformed with log1p.\n\nThe always-legitimate accuracy computed from this dataset is {meta['do_nothing_accuracy']:.6f}.\n"
+    card = f"# Data card\n\nData type: **{meta['data_type']}**.\n\nRows after exact deduplication: {len(y)}. Fraud rows: {int(y.sum())}. Exact duplicates removed: {duplicates}, including {duplicate_frauds} frauds.\n\nSource SHA-256: `{meta['source_sha256']}` (generated CSV content for synthetic data, raw file for ULB). Missing/nonfinite values: none after validation.\n\nThe split is {split_method} 60/20/20 with seed {cfg['data']['split_seed']}; indices are saved and reused. A separate time ordered 60/20/20 split is saved for robustness. No validation or test resampling occurs.\n\n`Time` is elapsed seconds from the first transaction, **not actual clock time**. Its sine/cosine transform uses a 24-hour period. `Amount` is transformed with log1p.\n\nThe always-legitimate accuracy computed from this dataset is {meta['do_nothing_accuracy']:.6f}.\n"
     (ROOT / "docs" / "data_card.md").write_text(card, encoding="utf-8")
     return meta
 

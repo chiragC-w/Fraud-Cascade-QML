@@ -167,6 +167,7 @@ def run():
                 entry = {"trial": trial, "params": params, "fold_average_precision": scores,
                          "mean_average_precision": float(np.mean(scores)), "seconds": time.perf_counter() - began}
                 trials.append(entry)
+                print(f"{track}/{name}: trial {trial + 1}/{cfg['baselines']['trials']} complete", flush=True)
                 if best is None or entry["mean_average_precision"] > best["mean_average_precision"]:
                     best = entry
             final = fit_candidate(name, best["params"], X, y, seed, track, reducer_spec)

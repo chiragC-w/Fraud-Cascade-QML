@@ -60,15 +60,19 @@ def _metrics(y, score, threshold, amount, cfg, do_nothing):
             "threshold": float(threshold)}
 
 
-def _bootstrap(y, scores, cfg):
+def _bootstrap(y, scores, cfg, include_intervals=False):
     rng = np.random.default_rng(cfg["project"]["seed"])
     pos, neg = np.flatnonzero(y == 1), np.flatnonzero(y == 0)
     pairs = [("cascade_quantum", "classical_only"), ("cascade_quantum", "cascade_rbf"),
              ("quantum_only", "like_for_like/rbf_svm")]
     values = {f"{a}_minus_{b}": [] for a, b in pairs}
+    model_draws = {name: [] for name in scores}
     for _ in range(cfg["evaluation"]["bootstrap_resamples"]):
         rows = np.r_[rng.choice(pos, len(pos), replace=True), rng.choice(neg, len(neg), replace=True)]
-        ap = {name: average_precision_score(y[rows], score[rows]) for name, score in scores.items() if name in {v for pair in pairs for v in pair}}
+        ap = {name: average_precision_score(y[rows], score[rows]) for name, score in scores.items() if include_intervals or name in {v for pair in pairs for v in pair}}
+        if include_intervals:
+            for name, value in ap.items():
+                model_draws[name].append(value)
         for a, b in pairs:
             values[f"{a}_minus_{b}"].append(ap[a] - ap[b])
     output = {}
@@ -78,6 +82,8 @@ def _bootstrap(y, scores, cfg):
         observed = average_precision_score(y, scores[a]) - average_precision_score(y, scores[b])
         output[name] = {"difference": float(observed), "bootstrap_mean_difference": float(np.mean(draws)), "ci95": [float(low), float(high)],
                         "interval_excludes_zero": bool(low > 0 or high < 0)}
+    if include_intervals:
+        return output, {name: np.quantile(draws, [0.025, 0.975]).tolist() for name, draws in model_draws.items()}
     return output
 
 
@@ -145,16 +151,21 @@ def run(force=False):
         value["score_seconds"] = times[key]
         value["backend"] = "ideal" if key in ("quantum_only", "cascade_quantum") else "classical"
     seed_metrics = []
+    seed_scores = {}
     for seed in cfg["project"]["seeds"]:
         model = joblib.load(ROOT / cfg["paths"]["models"] / f"qsvm_seed_{seed}.joblib")
         seed_score = probability(model["calibrator"], raw_scores(model, X))
+        seed_scores[f"seed_{seed}"] = seed_score
         seed_metrics.append({"seed": seed, "backend": "ideal", "average_precision": float(average_precision_score(y, seed_score))})
-    stats = _bootstrap(y, scores, cfg)
     # Preserve row-level evidence for future audits without rereading the holdout.
     evidence_path = out / "test_score_evidence.npz"
-    np.savez_compressed(evidence_path, labels=y, amount=amount, **scores)
+    np.savez_compressed(evidence_path, row_indices=split["test"], labels=y, amount=amount, **scores, **seed_scores)
+    stats, ap_intervals = _bootstrap(y, scores, cfg, include_intervals=True)
+    for name, interval in ap_intervals.items():
+        measured[name]["average_precision_ci95"] = interval
     frac, mean = calibration_curve(y, scores["cascade_quantum"], n_bins=cfg["evaluation"]["reliability_bins"], strategy="quantile")
     result = {"data_type": manifest["data_type"], "data_sha256": metadata["source_sha256"],
+              "split_method": metadata.get("split_method", "stratified"),
               "backend": "ideal", "freeze_manifest_sha256": marker["manifest_sha256"],
               "score_evidence": {"file": evidence_path.relative_to(ROOT).as_posix(), "sha256": sha256(evidence_path)},
               "test_rows": len(y), "test_frauds": int(y.sum()), "test_fraud_rate": float(y.mean()),

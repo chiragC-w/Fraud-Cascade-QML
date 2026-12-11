@@ -1,0 +1,111 @@
+﻿"""Preregister and run real ULB splits; freeze BOTH before opening either test."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from datetime import datetime, timezone
+
+from src.run import SOURCE, run_path
+
+
+def digest(path):
+    with Path(path).open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def benchmark(run_id, csv, trials=50):
+    import yaml
+    csv = Path(csv).resolve()
+    if not csv.is_file():
+        raise FileNotFoundError(csv)
+    ignored = subprocess.run(['git', 'check-ignore', '-v', str(csv)], cwd=SOURCE, capture_output=True, text=True)
+    if ignored.returncode:
+        raise ValueError('Raw CSV must be gitignored before benchmarking')
+    raw_hash = digest(csv)
+    root = run_path(run_id)
+    root.parent.mkdir(exist_ok=True)
+    root.mkdir(exist_ok=False)
+    source_hashes = {p.relative_to(SOURCE).as_posix(): digest(p) for p in (SOURCE/'src').rglob('*.py')}
+    packages = subprocess.check_output([sys.executable, '-m', 'pip', 'freeze'], text=True)
+    children = []
+    for split in ('stratified', 'time_ordered'):
+        child = root / split
+        for folder in ('configs', 'data/raw', 'data/processed', 'models', 'reports/figures', 'docs', 'logs'):
+            (child/folder).mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(csv, child/'data/raw/creditcard.csv')
+        if digest(child/'data/raw/creditcard.csv') != raw_hash:
+            raise RuntimeError('CSV changed while copying')
+        cfg = yaml.safe_load((SOURCE/'configs/experiment.yaml').read_text())
+        cfg['project'].update(run_id=f'{run_id}/{split}', profile='ULB-benchmark')
+        cfg['data'].update(require_real=True, raw_sha256=raw_hash, split_method=split)
+        cfg['baselines']['trials'] = trials
+        cfg['quantum']['trials'] = trials
+        (child/'configs/experiment.yaml').write_text(yaml.safe_dump(cfg, sort_keys=False), encoding='utf-8')
+        (child/'source_hashes.json').write_text(json.dumps(source_hashes, indent=2), encoding='utf-8')
+        (child/'requirements.resolved.txt').write_text(packages, encoding='utf-8')
+        children.append(child)
+    plan = {'created_utc': datetime.now(timezone.utc).isoformat(), 'raw_sha256': raw_hash,
+            'gitignore_evidence': ignored.stdout.strip(), 'source_hashes': source_hashes,
+            'trials_per_model': trials, 'bootstrap_resamples': 2000,
+            'test_policy': 'Freeze both split experiments before either evaluation; no retuning after test.',
+            'split_caveat': 'Same source rows participate in different roles across splits; these are robustness views, not independent replications.',
+            'config_hashes': {c.name: digest(c/'configs/experiment.yaml') for c in children}}
+    (root/'preregistration.json').write_text(json.dumps(plan, indent=2), encoding='utf-8')
+    print(f'Preregistered {root}; CSV SHA-256 {raw_hash}', flush=True)
+    def stage(child, module):
+        if digest(child/'configs/experiment.yaml') != plan['config_hashes'][child.name]:
+            raise RuntimeError('Preregistered config changed')
+        for relative, sha in source_hashes.items():
+            if digest(SOURCE/relative) != sha:
+                raise RuntimeError(f'Preregistered source changed: {relative}')
+        print(f'{child.name}: {module}', flush=True)
+        env = {**os.environ, 'CODERED_RUN_ROOT': str(child.resolve()), 'PYTHONUNBUFFERED': '1'}
+        with (child/'logs'/f'{module}.log').open('x', encoding='utf-8') as log:
+            subprocess.run([sys.executable, '-m', f'src.{module}'], cwd=SOURCE, env=env,
+                           stdout=log, stderr=subprocess.STDOUT, check=True)
+    # Only the requested benchmark stages; diagnostics are not part of model selection.
+    for child in children:
+        for module in ('data.prepare', 'hybrid.qsvm', 'baselines.train', 'hybrid.cascade'):
+            stage(child, module)
+    frozen = {c.name: digest(c/'reports/model_manifest.json') for c in children}
+    (root/'both_frozen.json').write_text(json.dumps(frozen, indent=2), encoding='utf-8')
+    for child in children:
+        stage(child, 'evaluate.final')
+        stage(child, 'evaluate.report')
+        (child/'complete.json').write_text(json.dumps({'data_type': 'ULB creditcard.csv', 'split': child.name}), encoding='utf-8')
+    lines = ['# ULB benchmark', '', f'Raw SHA-256: `{raw_hash}`.', '',
+             'Both experiments were frozen before either test was evaluated. No test-based retuning.',
+             'PR-AUC is average precision; 95% stratified percentile intervals condition on observed class counts and fitted models.',
+             'Time-ordered results use the latest 20% of transactions; intervals do not model temporal dependence.',
+             'Costs = missed fraud Amount + 5 per false positive. No operational cost-saving or quantum-advantage claim.', '',
+             '| Split | Model | AP [95% interval] | Recall | FP | FN | Cost |',
+             '|---|---|---|---:|---:|---:|---:|']
+    for child in children:
+        result = json.loads((child/'reports/results.json').read_text())
+        for name in ('classical_only', 'quantum_only', 'cascade_quantum', 'cascade_rbf'):
+            m = result['model_metrics'][name]
+            lo, hi = m['average_precision_ci95']
+            lines.append(f"| {child.name} | {name} | {m['average_precision']:.6f} [{lo:.6f}, {hi:.6f}] | {m['recall']:.6f} | {m['confusion_matrix'][0][1]} | {m['confusion_matrix'][1][0]} | {m['expected_cost']:.2f} |")
+        lines += ['', f"{child.name}: {result['test_rows']} test rows, {result['test_frauds']} frauds."]
+        for name, comparison in result['paired_stratified_bootstrap'].items():
+            lines.append(f"- {name}: observed AP difference {comparison['difference']:.6f}, 95% interval {comparison['ci95']}; excludes zero: {comparison['interval_excludes_zero']}.")
+        lines += ['']
+    lines += ['Source: each split reports/results.json and reports/test_score_evidence.npz. All baseline results and thresholds are retained.',
+              'The two split experiments share source rows and are not independent replications. Validation is reused for calibration, routing and thresholds; no post-test changes were made.']
+    (root/'benchmark.md').write_text('\n'.join(lines)+'\n', encoding='utf-8')
+    print(f'Completed {root}/benchmark.md', flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--run-id', required=True)
+    parser.add_argument('--csv', required=True)
+    parser.add_argument('--trials', type=int, default=50)
+    args = parser.parse_args()
+    if args.trials < 1:
+        parser.error('trials must be positive')
+    benchmark(args.run_id, args.csv, args.trials)
