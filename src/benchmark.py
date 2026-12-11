@@ -17,7 +17,7 @@ def digest(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def benchmark(run_id, csv, trials=50):
+def benchmark(run_id, csv, trials=50, bounded=False, split_reference=None):
     import yaml
     csv = Path(csv).resolve()
     if not csv.is_file():
@@ -44,13 +44,19 @@ def benchmark(run_id, csv, trials=50):
         cfg['data'].update(require_real=True, raw_sha256=raw_hash, split_method=split)
         cfg['baselines']['trials'] = trials
         cfg['quantum']['trials'] = trials
+        if bounded:
+            cfg['data']['cv_folds'] = 3
+            cfg['project']['seeds'] = [42, 43, 44]
+            cfg['baselines'].update(full_rbf_max_rows=15000, svm_cache_mb=128, n_jobs=4)
+            cfg['project']['compute_budget'] = '3-fold CV; 15,000-row stratified cap only for full-feature RBF-SVM; cache 128 MB; 4 estimator workers; BLAS/Torch threads 2'
+
         (child/'configs/experiment.yaml').write_text(yaml.safe_dump(cfg, sort_keys=False), encoding='utf-8')
         (child/'source_hashes.json').write_text(json.dumps(source_hashes, indent=2), encoding='utf-8')
         (child/'requirements.resolved.txt').write_text(packages, encoding='utf-8')
         children.append(child)
     plan = {'created_utc': datetime.now(timezone.utc).isoformat(), 'raw_sha256': raw_hash,
             'gitignore_evidence': ignored.stdout.strip(), 'source_hashes': source_hashes,
-            'trials_per_model': trials, 'bootstrap_resamples': 2000,
+            'trials_per_model': trials, 'bounded': bounded, 'bootstrap_resamples': 2000,
             'test_policy': 'Freeze both split experiments before either evaluation; no retuning after test.',
             'split_caveat': 'Same source rows participate in different roles across splits; these are robustness views, not independent replications.',
             'config_hashes': {c.name: digest(c/'configs/experiment.yaml') for c in children}}
@@ -63,13 +69,27 @@ def benchmark(run_id, csv, trials=50):
             if digest(SOURCE/relative) != sha:
                 raise RuntimeError(f'Preregistered source changed: {relative}')
         print(f'{child.name}: {module}', flush=True)
-        env = {**os.environ, 'CODERED_RUN_ROOT': str(child.resolve()), 'PYTHONUNBUFFERED': '1'}
+        env = {**os.environ, 'CODERED_RUN_ROOT': str(child.resolve()), 'PYTHONUNBUFFERED': '1',
+               'OMP_NUM_THREADS': '2', 'MKL_NUM_THREADS': '2', 'OPENBLAS_NUM_THREADS': '2'}
         with (child/'logs'/f'{module}.log').open('x', encoding='utf-8') as log:
             subprocess.run([sys.executable, '-m', f'src.{module}'], cwd=SOURCE, env=env,
                            stdout=log, stderr=subprocess.STDOUT, check=True)
+    for child in children:
+        stage(child, 'data.prepare')
+    if split_reference:
+        import numpy as np
+        reference = Path(split_reference)
+        evidence = {}
+        for child in children:
+            reference_file = 'split_indices.npz' if child.name == 'stratified' else 'time_split_indices.npz'
+            with np.load(reference/reference_file) as prior, np.load(child/'data/processed/split_indices.npz') as current:
+                assert all(np.array_equal(prior[key], current[key]) for key in ('train', 'validation', 'test'))
+            evidence[child.name] = 'All train/validation/test indices exactly match the cancelled run'
+        (root/'split_identity.json').write_text(json.dumps(evidence, indent=2), encoding='utf-8')
+        print('Both split index sets match the original sealed split definitions', flush=True)
     # Only the requested benchmark stages; diagnostics are not part of model selection.
     for child in children:
-        for module in ('data.prepare', 'hybrid.qsvm', 'baselines.train', 'hybrid.cascade'):
+        for module in ('hybrid.qsvm', 'baselines.train', 'hybrid.cascade'):
             stage(child, module)
     frozen = {c.name: digest(c/'reports/model_manifest.json') for c in children}
     (root/'both_frozen.json').write_text(json.dumps(frozen, indent=2), encoding='utf-8')
@@ -95,6 +115,7 @@ def benchmark(run_id, csv, trials=50):
             lines.append(f"- {name}: observed AP difference {comparison['difference']:.6f}, 95% interval {comparison['ci95']}; excludes zero: {comparison['interval_excludes_zero']}.")
         lines += ['']
     lines += ['Source: each split reports/results.json and reports/test_score_evidence.npz. All baseline results and thresholds are retained.',
+              'The full-feature RBF-SVM uses a 15,000-row stratified cap in bounded runs; other full-strength models use the full training fold. This is a resource-limited comparison.',
               'The two split experiments share source rows and are not independent replications. Validation is reused for calibration, routing and thresholds; no post-test changes were made.']
     (root/'benchmark.md').write_text('\n'.join(lines)+'\n', encoding='utf-8')
     print(f'Completed {root}/benchmark.md', flush=True)
@@ -105,7 +126,9 @@ if __name__ == '__main__':
     parser.add_argument('--run-id', required=True)
     parser.add_argument('--csv', required=True)
     parser.add_argument('--trials', type=int, default=50)
+    parser.add_argument('--bounded', action='store_true')
+    parser.add_argument('--split-reference')
     args = parser.parse_args()
     if args.trials < 1:
         parser.error('trials must be positive')
-    benchmark(args.run_id, args.csv, args.trials)
+    benchmark(args.run_id, args.csv, args.trials, args.bounded, args.split_reference)

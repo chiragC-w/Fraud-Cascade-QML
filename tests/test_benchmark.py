@@ -42,3 +42,24 @@ def test_ap_intervals_use_shared_stratified_draws():
     comparisons, intervals = _bootstrap(y, scores, cfg, include_intervals=True)
     assert all(value == [1., 1.] for value in intervals.values())
     assert all(value['ci95'] == [0., 0.] for value in comparisons.values())
+
+
+def test_full_rbf_cap_is_fit_only_and_stratified(monkeypatch):
+    from src.baselines import train
+    from src.common import config
+    cfg = config()
+    cfg['baselines'].update(full_rbf_max_rows=100, svm_cache_mb=128)
+    monkeypatch.setattr(train, 'config', lambda: cfg)
+    X = np.random.default_rng(1).normal(size=(400, 8))
+    y = np.array([0]*360 + [1]*40)
+    observed = {}
+    original = train.make_model
+    def capture(name, params, seed, labels):
+        observed['rows'] = len(labels)
+        observed['frauds'] = int(labels.sum())
+        return original(name, params, seed, labels)
+    monkeypatch.setattr(train, 'make_model', capture)
+    model = train.fit_candidate('rbf_svm', {'C':1, 'gamma':.1}, X, y, 42, 'full_strength')
+    assert observed == {'rows':100, 'frauds':10}
+    assert model['model'].cache_size == 128
+    assert len(train._score(model, X)) == 400

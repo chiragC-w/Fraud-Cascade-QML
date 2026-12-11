@@ -15,7 +15,7 @@ from sklearn.base import BaseEstimator
 from sklearn.ensemble import IsolationForest, RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score
-from sklearn.model_selection import StratifiedKFold
+from sklearn.model_selection import StratifiedKFold, train_test_split
 from sklearn.preprocessing import RobustScaler
 from sklearn.svm import SVC
 from xgboost import XGBClassifier
@@ -97,15 +97,15 @@ def make_model(name, params, seed, y):
     if name == "logistic":
         return LogisticRegression(C=params["C"], class_weight="balanced", max_iter=1000, random_state=seed)
     if name == "random_forest":
-        return RandomForestClassifier(**params, class_weight="balanced_subsample", n_jobs=-1, random_state=seed)
+        return RandomForestClassifier(**params, class_weight="balanced_subsample", n_jobs=config()["baselines"].get("n_jobs", -1), random_state=seed)
     if name == "xgboost":
         ratio = float((y == 0).sum() / max(1, (y == 1).sum()))
-        return XGBClassifier(**params, scale_pos_weight=ratio, eval_metric="logloss", n_jobs=-1, random_state=seed)
+        return XGBClassifier(**params, scale_pos_weight=ratio, eval_metric="logloss", n_jobs=config()["baselines"].get("n_jobs", -1), random_state=seed)
     if name == "isolation_forest":
-        return IsolationForest(**params, random_state=seed, n_jobs=-1)
+        return IsolationForest(**params, random_state=seed, n_jobs=config()["baselines"].get("n_jobs", -1))
     if name == "autoencoder":
         return AnomalyAutoencoder(seed=seed, epochs=config()["baselines"]["autoencoder_epochs"], **params)
-    return SVC(kernel="rbf", class_weight="balanced", **params, random_state=seed)
+    return SVC(kernel="rbf", class_weight="balanced", cache_size=config()["baselines"].get("svm_cache_mb", 200), **params, random_state=seed)
 
 
 def _score(model, X):
@@ -125,6 +125,10 @@ def fit_candidate(name, params, X, y, seed, track, reducer_spec=None):
         method, k, gamma = reducer_spec
         prep = make_reducer(method, k, gamma, seed)
     else:
+        cap = cfg["baselines"].get("full_rbf_max_rows")
+        if name == "rbf_svm" and cap and len(y) > cap:
+            rows, _ = train_test_split(np.arange(len(y)), train_size=cap, stratify=y, random_state=seed)
+            X, y = X[rows], y[rows]
         prep = RobustScaler()
     model = make_model(name, params, seed, y)
     if name == "isolation_forest":
