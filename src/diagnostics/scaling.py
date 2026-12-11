@@ -9,7 +9,7 @@ import numpy as np
 from sklearn.metrics import average_precision_score
 from sklearn.svm import LinearSVC, SVC
 
-from src.common import ROOT, config, write_json
+from src.common import ROOT, config, require_unfrozen, write_json
 from src.data.prepare import development_data
 from src.quantum.feature_maps import states
 from src.reduce.transform import make_reducer
@@ -61,6 +61,7 @@ def _nystrom(X, y, Xv, yv, rows, method, k, gamma, C, landmarks, seed, cfg):
 
 
 def run():
+    require_unfrozen()
     cfg = config()
     data = development_data()
     X, y, Xv, yv = data["X_train"], data["y_train"], data["X_validation"], data["y_validation"]

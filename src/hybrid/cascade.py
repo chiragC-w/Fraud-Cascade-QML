@@ -114,15 +114,8 @@ def run(new_freeze=False):
     out = ROOT / cfg["paths"]["reports"]
     models_dir = ROOT / cfg["paths"]["models"]
     old_manifest = None
-    if (out / "freeze_marker.json").exists():
-        if not new_freeze:
-            raise RuntimeError("Existing freeze; rerun requires --new-freeze with changed model artifacts")
-        old_manifest = json.loads((out / "model_manifest.json").read_text())
-        changed_inputs = [relative for relative, digest in old_manifest["artifacts"].items()
-                          if (relative.startswith("models/") or relative == "configs/experiment.yaml")
-                          and (not (ROOT / relative).exists() or sha256(ROOT / relative) != digest)]
-        if not changed_inputs:
-            raise RuntimeError("New freeze requires a changed model or config before cascade fitting")
+    if any((out / name).exists() for name in ("freeze_marker.json", "evaluation_started.json", "results.json")):
+        raise RuntimeError("Frozen experiment: create a fresh run; re-freezing is disabled")
     data = development_data()
     y = data["y_validation"]
     splits = np.load(ROOT / cfg["paths"]["processed"] / "split_indices.npz")
@@ -180,13 +173,13 @@ def run(new_freeze=False):
              ROOT / cfg["paths"]["processed"] / "split_indices.npz",
              ROOT / cfg["paths"]["processed"] / "features.npz",
              ROOT / cfg["paths"]["processed"] / "development_labels.npz", out / "cascade_validation.json"]
+    for name in ("source_hashes.json", "requirements.resolved.txt"):
+        if (ROOT / name).exists():
+            files.append(ROOT / name)
     manifest = {"version": 1 if old_manifest is None else old_manifest["version"] + 1,
                 "data_type": json.loads((ROOT / cfg["paths"]["processed"] / "data_metadata.json").read_text())["data_type"],
                 "backend": "ideal", "artifacts": {p.relative_to(ROOT).as_posix(): sha256(p) for p in files},
                 "stage1": baseline["stage1"], "frozen_thresholds": settings}
-    if old_manifest is not None:
-        shutil.copy2(out / "model_manifest.json", out / f"model_manifest_v{old_manifest['version']}.json")
-        shutil.copy2(out / "freeze_marker.json", out / f"freeze_marker_v{old_manifest['version']}.json")
     write_json(out / "model_manifest.json", manifest)
     write_json(out / "freeze_marker.json", {"manifest_sha256": sha256(out / "model_manifest.json"), "version": manifest["version"]})
     return settings

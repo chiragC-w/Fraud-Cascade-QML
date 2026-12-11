@@ -9,11 +9,12 @@ from qiskit import transpile
 from qiskit_aer import AerSimulator
 from qiskit_aer.noise import NoiseModel, depolarizing_error
 
-from src.common import ROOT, config, write_json
+from src.common import ROOT, config, require_unfrozen, write_json
 from src.quantum.feature_maps import circuit, kernel, memory_bytes_per_state
 
 
 def run():
+    require_unfrozen()
     cfg = config()
     qcfg = cfg["quantum"]
     out = ROOT / cfg["paths"]["reports"]

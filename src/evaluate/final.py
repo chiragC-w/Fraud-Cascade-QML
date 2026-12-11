@@ -35,12 +35,8 @@ def _verify_freeze(force):
             raise RuntimeError(f"Frozen artifact changed: {relative}")
     result_path = out / "results.json"
     start_path = out / "evaluation_started.json"
-    if start_path.exists():
-        previous = json.loads(start_path.read_text())
-        if not force or previous["manifest_sha256"] == marker["manifest_sha256"] or marker["version"] <= previous["freeze_version"]:
-            raise RuntimeError("Test evaluation already started for this freeze; a new freeze and --force-rerun-with-new-freeze are required")
-    elif result_path.exists():
-        raise RuntimeError("Test results already exist")
+    if start_path.exists() or result_path.exists():
+        raise RuntimeError("Test evaluation already started; create a fresh run")
     return cfg, manifest, marker
 
 
@@ -89,13 +85,6 @@ def _bootstrap(y, scores, cfg):
 def run(force=False):
     cfg, manifest, marker = _verify_freeze(force)
     out = ROOT / cfg["paths"]["reports"]
-    old_start = out / "evaluation_started.json"
-    if force and old_start.exists():
-        previous = json.loads(old_start.read_text())
-        old_version = previous["freeze_version"]
-        if (out / "results.json").exists():
-            shutil.copy2(out / "results.json", out / f"results_freeze_v{old_version}.json")
-        shutil.copy2(old_start, out / f"evaluation_started_v{old_version}.json")
     write_json(out / "evaluation_started.json", {"manifest_sha256": marker["manifest_sha256"], "freeze_version": marker["version"]})
     # Deliberately below the freeze verification and one-time-start marker.
     processed = ROOT / cfg["paths"]["processed"]

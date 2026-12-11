@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import importlib.metadata
 import json
+import os
 import random
 import subprocess
 from datetime import datetime, timezone
@@ -12,7 +13,8 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-ROOT = Path(__file__).resolve().parents[1]
+SOURCE_ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(os.environ.get("CODERED_RUN_ROOT", SOURCE_ROOT)).resolve()
 CONFIG = ROOT / "configs" / "experiment.yaml"
 PACKAGES = ("numpy", "pandas", "scikit-learn", "imbalanced-learn", "xgboost", "torch", "qiskit", "qiskit-aer", "qiskit-machine-learning", "matplotlib", "seaborn", "fastapi", "uvicorn", "pydantic", "PyYAML", "streamlit", "pytest")
 
@@ -56,7 +58,7 @@ def sha256(path: Path) -> str:
 
 def git_hash() -> str | None:
     try:
-        return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, stderr=subprocess.DEVNULL, text=True).strip()
+        return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=SOURCE_ROOT, stderr=subprocess.DEVNULL, text=True).strip()
     except (subprocess.CalledProcessError, FileNotFoundError):
         return None
 

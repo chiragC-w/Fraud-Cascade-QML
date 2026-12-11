@@ -14,6 +14,8 @@ from src.common import ROOT, config
 def run():
     cfg = config()
     out = ROOT / cfg["paths"]["reports"]
+    if (out / "performance_report.md").exists():
+        raise RuntimeError("Report already exists; frozen reports cannot be overwritten")
     result = json.loads((out / "results.json").read_text())
     selection = json.loads((out / "quantum_selection.json").read_text())
     quantum_trials = json.loads((out / "quantum_trials.json").read_text())
