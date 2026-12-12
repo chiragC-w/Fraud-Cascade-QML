@@ -17,7 +17,6 @@ from src.data.prepare import SCHEMA, features
 from src.hybrid.cascade import probability, safe_cascade_score
 from src.hybrid.qsvm import raw_scores
 
-app = FastAPI(title="QML Fraud Detection", version="1.0")
 logger = logging.getLogger(__name__)
 
 
@@ -47,12 +46,10 @@ def load_frozen():
     return cfg, settings, stage, cal, quantum
 
 
-@app.get("/health")
 def health():
     return {"status": "ok"}
 
 
-@app.post("/score")
 def score(transaction: Transaction):
     try:
         cfg, settings, stage, cal, quantum = load_frozen()
@@ -74,3 +71,8 @@ def score(transaction: Transaction):
     return {"fraud_probability": float(result[0]), "alert": bool(result[0] >= threshold),
             "route": route, "backend": "ideal" if route == "quantum" else "classical",
             "data_type": json.loads((ROOT / cfg["paths"]["processed"] / "data_metadata.json").read_text())["data_type"]}
+
+
+# The HTTP surface is authenticated; functions above remain legacy offline helpers.
+from src.serve.backend import create_app
+app = create_app()

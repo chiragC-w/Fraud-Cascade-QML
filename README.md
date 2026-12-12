@@ -36,6 +36,11 @@ All effective settings are saved inside the new run.
 
 ## Serve and verify a chosen run
 
+HTTP serving now requires `CODERED_API_KEYS` from the environment. See
+[backend setup and API contracts](docs/backend.md) for secure CSV upload, SQLite
+batch jobs, model aliases and launch instructions. No keys are bundled.
+
+
 On Windows, after the command above:
 
 ```text

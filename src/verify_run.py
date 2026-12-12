@@ -7,6 +7,8 @@ import socket
 import subprocess
 import sys
 import time
+import secrets
+import tempfile
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
@@ -41,6 +43,10 @@ def main():
         raise AssertionError("Repeated test evaluation was allowed")
     payload = {"Time": 0, "Amount": 1, "V": [0.0]*28}
     expected = score(Transaction(**payload))
+    key = secrets.token_urlsafe(32)
+    storage = tempfile.TemporaryDirectory(prefix="codered-verify-")
+    os.environ["CODERED_API_KEYS"] = json.dumps({"verification": key})
+    os.environ["CODERED_STORAGE"] = storage.name
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -60,14 +66,19 @@ def main():
         else:
             raise RuntimeError("Server did not become ready")
         req = Request(f"http://127.0.0.1:{port}/score", data=json.dumps(payload).encode(),
-                      headers={"Content-Type": "application/json"})
+                      headers={"Content-Type": "application/json", "X-API-Key": key})
         with urlopen(req, timeout=20) as response:
             actual = json.load(response)
-        assert actual == expected, (actual, expected)
+        assert abs(actual["score"] - expected["fraud_probability"]) < 1e-12
+        assert (actual["decision"] == "review") == expected["alert"]
     finally:
         # The serving CLI replaces itself with uvicorn so this is the only process.
-        process.terminate()
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            process.terminate()
         process.wait(timeout=15)
+        storage.cleanup()
     print(f"PASS: {len(report['model_metrics'])} saved metric sets; repeat evaluation refused; HTTP score matches offline; {report['data_type']}")
 
 

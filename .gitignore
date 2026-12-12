@@ -7,3 +7,6 @@ models/
 *.pyc
 
 runs/
+
+service-data/
+.env
