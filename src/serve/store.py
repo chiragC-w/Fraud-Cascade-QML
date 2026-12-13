@@ -1,4 +1,4 @@
-﻿"""SQLite state with atomic score/progress commits and restart-safe job leases."""
+"""SQLite state with atomic score/progress commits and restart-safe job leases."""
 from contextlib import contextmanager
 import json
 from pathlib import Path
@@ -26,7 +26,11 @@ class Store:
         with self.connect() as db:
             db.execute('PRAGMA journal_mode=WAL')
             db.executescript(SCHEMA)
-            db.execute('PRAGMA user_version=1')
+            if 'mode' not in {r['name'] for r in db.execute('PRAGMA table_info(jobs)')}:
+                db.execute("ALTER TABLE jobs ADD COLUMN mode TEXT NOT NULL DEFAULT 'quantum'")
+            if 'mode' not in {r['name'] for r in db.execute('PRAGMA table_info(scores)')}:
+                db.execute("ALTER TABLE scores ADD COLUMN mode TEXT NOT NULL DEFAULT 'quantum'")
+            db.execute('PRAGMA user_version=2')
 
     @contextmanager
     def connect(self):
@@ -54,13 +58,13 @@ class Store:
             row = db.execute(f'SELECT * FROM {table} WHERE id=? AND owner=?',(entity,owner)).fetchone()
             return dict(row) if row else None
 
-    def enqueue(self, owner, dataset, model, version):
+    def enqueue(self, owner, dataset, model, version, mode='classical'):
         job = uuid.uuid4().hex
         with self.connect() as db:
             if not db.execute('SELECT 1 FROM datasets WHERE id=? AND owner=?',(dataset,owner)).fetchone():
                 raise KeyError('Dataset not found')
-            db.execute('INSERT INTO jobs(id,owner,dataset_id,model,model_version,status,created) VALUES(?,?,?,?,?,?,?)',
-                       (job,owner,dataset,model,version,'queued',time.time()))
+            db.execute('INSERT INTO jobs(id,owner,dataset_id,model,model_version,status,created,mode) VALUES(?,?,?,?,?,?,?,?)',
+                       (job,owner,dataset,model,version,'queued',time.time(),mode))
             self.audit(db,owner,'job_queued',job)
         return job
 
@@ -82,12 +86,12 @@ class Store:
                              (job['dataset_id'],job['processed'])).fetchone()
             return dict(row) if row else None
 
-    def save_score(self, db, owner, transaction, job, result, events):
-        db.execute('INSERT INTO scores(owner,transaction_id,job_id,model_version,score,decision,stage_used,latency_ms,created) VALUES(?,?,?,?,?,?,?,?,?)',
-                   (owner,transaction,job,result['model_version'],result['score'],result['decision'],result['stage_used'],result['latency_ms'],time.time()))
-        self.audit(db,owner,'scored',transaction,{'model_version':result['model_version'],'job':job})
+    def save_score(self, db, owner, transaction, job, result, events, mode='classical'):
+        db.execute('INSERT INTO scores(owner,transaction_id,job_id,model_version,score,decision,stage_used,latency_ms,created,mode) VALUES(?,?,?,?,?,?,?,?,?,?)',
+                   (owner,transaction,job,result['model_version'],result['score'],result['decision'],result['stage_used'],result['latency_ms'],time.time(),mode))
+        self.audit(db,owner,'scored',transaction,{'model_version':result['model_version'],'job':job,'mode':mode})
         for event in events:
-            self.audit(db,owner,'fallback',transaction,{'reason':event,'job':job})
+            self.audit(db,owner,'fallback',transaction,{'reason':event,'job':job,'mode':mode})
 
     def commit_row(self, job, row, result, events):
         with self.connect() as db:
@@ -95,7 +99,7 @@ class Store:
             current = db.execute("SELECT token FROM jobs WHERE id=? AND status='running'",(job['id'],)).fetchone()
             if not current or current['token'] != job['token']:
                 return False
-            self.save_score(db,job['owner'],row['id'],job['id'],result,events)
+            self.save_score(db,job['owner'],row['id'],job['id'],result,events,job['mode'])
             db.execute('UPDATE jobs SET processed=?,lease=? WHERE id=?',(row['row_number'],time.time()+60,job['id']))
         job['processed'] = row['row_number']
         return True
@@ -111,11 +115,11 @@ class Store:
         with self.connect() as db:
             db.execute("UPDATE jobs SET status='queued',lease=0 WHERE id=? AND token=?",(job['id'],job['token']))
 
-    def single(self, owner, transaction, result, events):
+    def single(self, owner, transaction, result, events, mode='classical'):
         identity = uuid.uuid4().hex
         payload = transaction.model_dump(exclude={'transaction_id'})
         with self.connect() as db:
             db.execute('INSERT INTO transactions(id,owner,client_id,features) VALUES(?,?,?,?)',
                        (identity,owner,transaction.transaction_id,json.dumps(payload)))
-            self.save_score(db,owner,identity,'',result,events)
+            self.save_score(db,owner,identity,'',result,events,mode)
         return {'transaction_id':identity, **result}

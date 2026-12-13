@@ -8,8 +8,8 @@ from functools import lru_cache
 import joblib
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field, ConfigDict
+from fastapi import HTTPException
+from src.serve.schemas import Transaction
 
 from src.baselines.train import _score
 from src.common import ROOT, config, sha256
@@ -18,13 +18,6 @@ from src.hybrid.cascade import probability, safe_cascade_score
 from src.hybrid.qsvm import raw_scores
 
 logger = logging.getLogger(__name__)
-
-
-class Transaction(BaseModel):
-    model_config = ConfigDict(allow_inf_nan=False, extra="forbid")
-    Time: float = Field(ge=0)
-    Amount: float = Field(ge=0)
-    V: list[float] = Field(min_length=28, max_length=28)
 
 
 @lru_cache(maxsize=1)
@@ -51,6 +44,7 @@ def health():
 
 
 def score(transaction: Transaction):
+    """Legacy offline helper only; HTTP routes are defined in backend.py."""
     try:
         cfg, settings, stage, cal, quantum = load_frozen()
     except (FileNotFoundError, RuntimeError) as exc:
@@ -72,7 +66,6 @@ def score(transaction: Transaction):
             "route": route, "backend": "ideal" if route == "quantum" else "classical",
             "data_type": json.loads((ROOT / cfg["paths"]["processed"] / "data_metadata.json").read_text())["data_type"]}
 
-
-# The HTTP surface is authenticated; functions above remain legacy offline helpers.
+# The public service uses authenticated, persistent endpoints.
 from src.serve.backend import create_app
 app = create_app()

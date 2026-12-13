@@ -1,4 +1,4 @@
-﻿"""Durable SQLite queue; restart resumes after last committed transaction."""
+"""Durable SQLite queue; restart resumes after last committed transaction."""
 import json
 import threading
 from src.serve.schemas import Transaction
@@ -20,7 +20,7 @@ class Worker:
                 if row is None:
                     self.store.finish(job,'completed')
                     return
-                result, events = model.score(Transaction(**json.loads(row['features'])))
+                result, events = model.score(Transaction(**json.loads(row['features'])), mode=job['mode'])
                 if not self.store.commit_row(job,row,result,events):
                     return
             self.store.release(job)

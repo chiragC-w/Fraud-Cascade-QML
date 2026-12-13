@@ -1,4 +1,4 @@
-﻿"""Public scoring contracts; labels are deliberately absent."""
+"""Public scoring contracts; labels are deliberately absent."""
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Literal
 
@@ -15,6 +15,7 @@ class BatchRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     dataset_id: str
     model: str
+    mode: Literal['classical', 'quantum'] = 'classical'
 
 
 class Review(BaseModel):

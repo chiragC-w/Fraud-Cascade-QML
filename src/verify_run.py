@@ -65,7 +65,7 @@ def main():
                 time.sleep(.2)
         else:
             raise RuntimeError("Server did not become ready")
-        req = Request(f"http://127.0.0.1:{port}/score", data=json.dumps(payload).encode(),
+        req = Request(f"http://127.0.0.1:{port}/score?mode=quantum", data=json.dumps(payload).encode(),
                       headers={"Content-Type": "application/json", "X-API-Key": key})
         with urlopen(req, timeout=20) as response:
             actual = json.load(response)
