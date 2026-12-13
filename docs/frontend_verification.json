@@ -1,0 +1,67 @@
+{
+  "historical_phase5_2318e7f": {
+    "verification_data": "synthetic fixed contract inputs; not fraud-performance evidence",
+    "model_run": "ulb-20261212-resumable/stratified",
+    "model_version": "a8b6959665715abe8c5055bfb710c1a4170c9ec2846694e2b2f367f90beade8b",
+    "offline_api_samples": 3,
+    "maximum_absolute_score_difference": 0.0,
+    "batch_rows": 300,
+    "processed_before_interrupt": 5,
+    "restart_completed_without_duplicate_scores": true,
+    "review_persisted_after_second_restart": true,
+    "invalid_upload_rejected": true,
+    "export_contains_reviews_and_provenance": true,
+    "frozen_results_sha256": "3cd3ca319cd659c6c5a3938be6859958fc393ec4ba932e739883e840beed7ca3",
+    "frozen_file_hashes_checked": 146,
+    "frozen_files_changed": [],
+    "pytest": {
+      "passed": 46,
+      "warnings": 2,
+      "seconds": 15.75
+    },
+    "one_command_launcher_api_and_streamlit_health": "passed"
+  },
+  "standalone_integration": {
+    "base_commit": "5c04ef3f291274aefd3ecac70418e0cb06db9e7e",
+    "stage2_commit": "748ecf0b0ee4f3a02235ec5166a79a2faa8a75b8",
+    "branch": "phase5-restore-full-tests",
+    "pytest": {
+      "passed": 88,
+      "warnings": 2,
+      "seconds": 21.01
+    },
+    "original_test_files_retained": 14,
+    "original_test_assertion_statements_unchanged": 104,
+    "quantum_backend_verifier": {
+      "outcome": "passed",
+      "offline_api_samples": 3,
+      "absolute_score_tolerance": 1e-12,
+      "batch_rows": 1000,
+      "processed_before_interrupt": 3,
+      "restart_without_duplicate_scores": true,
+      "auth_and_invalid_upload_rejected": true,
+      "review_and_audit_persisted": true
+    },
+    "classical_default_verifier": {
+      "verification_data": "synthetic fixed contract inputs; not fraud-performance evidence",
+      "model_run": "ulb-20261212-resumable/stratified",
+      "model_version": "a8b6959665715abe8c5055bfb710c1a4170c9ec2846694e2b2f367f90beade8b",
+      "offline_api_samples": 3,
+      "maximum_absolute_score_difference": 0.0,
+      "batch_rows": 300,
+      "processed_before_interrupt": 5,
+      "restart_completed_without_duplicate_scores": true,
+      "review_persisted_after_second_restart": true,
+      "invalid_upload_rejected": true,
+      "export_contains_reviews_and_provenance": true,
+      "frozen_results_sha256": "3cd3ca319cd659c6c5a3938be6859958fc393ec4ba932e739883e840beed7ca3"
+    },
+    "verification_assertions_unchanged": {
+      "src/serve/verify_backend.py": 14,
+      "src/verify_run.py": 6
+    },
+    "frozen_file_hashes_checked": 146,
+    "frozen_files_changed": [],
+    "benchmark_evaluation_rerun": false
+  }
+}

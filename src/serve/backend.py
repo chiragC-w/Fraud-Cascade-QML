@@ -1,4 +1,4 @@
-﻿"""Authenticated API for uploaded historical transactions and durable scoring jobs."""
+"""Authenticated API for uploaded historical transactions and durable scoring jobs."""
 from contextlib import asynccontextmanager
 import hashlib
 import csv
@@ -37,7 +37,7 @@ def create_app():
             raise RuntimeError('Invalid model registry configuration')
         storage = Path(os.environ.get('CODERED_STORAGE',SOURCE_ROOT/'service-data')).resolve()
         # Runtime state must never be placed inside source, data, reports or frozen run trees.
-        if storage != SOURCE_ROOT/'service-data' and (storage == SOURCE_ROOT or storage.is_relative_to(SOURCE_ROOT)):
+        if not storage.is_relative_to(SOURCE_ROOT/'service-data') and (storage == SOURCE_ROOT or storage.is_relative_to(SOURCE_ROOT)):
             raise RuntimeError('Use service-data or an external directory for backend storage')
         storage.mkdir(parents=True,exist_ok=True)
         app.state.keys = keys
@@ -97,14 +97,14 @@ def create_app():
         return {'models':list(request.app.state.registry.choices)}
 
     @app.post('/score')
-    def score(transaction: Transaction, request: Request, model: str = Query(default='default'), owner=Depends(authenticated)):
+    def score(transaction: Transaction, request: Request, model: str = Query(default='default'), mode: str = Query(default='classical',pattern='^(classical|quantum)$'), owner=Depends(authenticated)):
         scorer = model_for(request,model)
         try:
-            result, events = scorer.score(transaction)
+            result, events = scorer.score(transaction, mode=mode)
         except Exception:
             request.app.state.store.event(owner,'scoring_failed')
             raise HTTPException(503,'Scoring unavailable') from None
-        return request.app.state.store.single(owner,transaction,result,events)
+        return request.app.state.store.single(owner,transaction,result,events,mode)
 
     @app.post('/datasets', status_code=201)
     async def upload(request: Request, data_type: str = Query(...,pattern='^(real|synthetic)$'), owner=Depends(authenticated)):
@@ -154,7 +154,7 @@ def create_app():
     def batch(body: BatchRequest, request: Request, owner=Depends(authenticated)):
         scorer = model_for(request,body.model)
         try:
-            identity = request.app.state.store.enqueue(owner,body.dataset_id,body.model,scorer.version)
+            identity = request.app.state.store.enqueue(owner,body.dataset_id,body.model,scorer.version,body.mode)
         except KeyError:
             raise HTTPException(404,'Dataset not found') from None
         return {'job_id':identity,'status':'queued','model_version':scorer.version}
@@ -192,4 +192,6 @@ def create_app():
         with request.app.state.store.connect() as db:
             rows = db.execute('SELECT id,action,entity,detail,created FROM audit_log WHERE owner=? AND id>? ORDER BY id LIMIT 1000',(owner,after)).fetchall()
         return {'events':[dict(row) for row in rows]}
+    from src.serve.views import register_views
+    register_views(app, authenticated)
     return app

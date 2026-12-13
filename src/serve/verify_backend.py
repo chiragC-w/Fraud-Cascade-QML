@@ -68,7 +68,7 @@ def main():
                 raise AssertionError('Unauthenticated request accepted')
             except HTTPError as exc:assert exc.code==401
             for payload,reference in zip(samples,expected):
-                actual=request('/score',payload)
+                actual=request('/score?mode=quantum',payload)
                 assert abs(actual['score']-reference['fraud_probability'])<1e-12, (actual, reference)
                 assert (actual['decision']=='review')==reference['alert']
             try:
@@ -83,7 +83,7 @@ def main():
             raw=stream.getvalue().encode()
             dataset=request('/datasets?data_type=synthetic',raw,content_type='text/csv')
             assert dataset['sha256']==hashlib.sha256(raw).hexdigest()
-            job=request('/score/batch',{'dataset_id':dataset['dataset_id'],'model':'default'})
+            job=request('/score/batch',{'dataset_id':dataset['dataset_id'],'model':'default','mode':'quantum'})
             for _ in range(300):
                 state=request('/jobs/'+job['job_id'])
                 if state['processed']>=3:break

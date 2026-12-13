@@ -21,7 +21,7 @@ from src.serve.upload import ingest, FEATURES
 
 class FakeModel:
     version = 'fixture-model-version'
-    def score(self, transaction):
+    def score(self, transaction, mode="classical"):
         return {'score':.2,'decision':'legitimate','stage_used':'classical',
                 'model_version':self.version,'latency_ms':1.0}, []
 
@@ -60,6 +60,8 @@ def http_backend(tmp_path,monkeypatch):
         if server.started:break
         time.sleep(.05)
     assert server.started
+    monkeypatch.setenv('CODERED_API_URL',f'http://127.0.0.1:{port}')
+    monkeypatch.setenv('CODERED_UI_PRINCIPAL','alice')
     def request(path,body=None,owner='alice',content_type='application/json',method=None):
         data=body if isinstance(body,bytes) else json.dumps(body).encode() if body is not None else None
         headers={'Content-Type':content_type}
@@ -180,7 +182,7 @@ def test_fallback_uses_classical_threshold_and_logs_event():
     model.stage={'prepare':Prep()};model.cal={'stage':None};model.executor=ThreadPoolExecutor(max_workers=1);model.quantum_slot=threading.BoundedSemaphore(1)
     model.quantum_probability=lambda X:(_ for _ in ()).throw(RuntimeError('fixture failure'))
     with patch('src.serve.registry._score',return_value=np.array([.5])),patch('src.serve.registry.probability',return_value=np.array([.5])):
-        result,events=model.score(Transaction(Time=0,Amount=1,V=[0]*28))
+        result,events=model.score(Transaction(Time=0,Amount=1,V=[0]*28), mode="quantum")
     assert result['score']==.5 and result['decision']=='review' and result['stage_used']=='quantum_fallback'
     assert events==['quantum_fallback']
     model.close()
@@ -189,7 +191,7 @@ def test_fallback_uses_classical_threshold_and_logs_event():
 def test_fallback_is_persisted_in_audit(http_backend,monkeypatch):
     request,app,tmp,keys=http_backend
     class Fallback(FakeModel):
-        def score(self,transaction):
+        def score(self,transaction, mode="classical"):
             result,_=super().score(transaction)
             result['stage_used']='quantum_fallback'
             return result,['quantum_fallback']
@@ -227,7 +229,7 @@ def test_registry_preserves_frozen_float32_cascade_rounding():
     model.executor=ThreadPoolExecutor(max_workers=1);model.quantum_slot=threading.BoundedSemaphore(1)
     model.quantum_probability=lambda X:np.array([.4])
     with patch('src.serve.registry._score',return_value=np.array([.5],dtype=np.float32)),patch('src.serve.registry.probability',return_value=np.array([.5],dtype=np.float32)):
-        result,events=model.score(Transaction(Time=0,Amount=1,V=[0]*28))
+        result,events=model.score(Transaction(Time=0,Amount=1,V=[0]*28), mode="quantum")
     assert result['score']==float(np.float32(.123456789)) and not events
     model.close()
 

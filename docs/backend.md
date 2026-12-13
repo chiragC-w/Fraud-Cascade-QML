@@ -95,3 +95,24 @@ Verified on Windows/Python 3.13 using `C:\Users\chira\AppData\Local\Temp\codered
 The initial parity discrepancy was float32 assignment rounding (~1e-11); the backend now preserves the frozen scorer's rounding, band comparisons and threshold semantics. The integration verifier was corrected to kill the Windows launcher/process tree and close its own SQLite read connection before cleanup. These changes did not alter model artifacts or benchmark results. No test labels were reopened and no benchmark evaluation was rerun.
 
 Changed backend files: `src/serve/backend.py`, `registry.py`, `schemas.py`, `store.py`, `upload.py`, `jobs.py`, `verify_backend.py`; HTTP entrypoint adaptation in `src/serve/api.py`; authenticated compatibility in `src/verify_run.py`; tests in `tests/test_backend.py`; setup/limitations in this document and README; runtime-state exclusions in `.gitignore`. No frontend files changed.
+
+## Phase 5 integration
+
+The Streamlit console in `app/` reuses this backend. New scoring requests default
+to `classical`, using the frozen Stage-1 threshold; `mode=quantum` explicitly
+selects the cascade. Batch JSON accepts the same `mode` field. Existing database
+jobs/scores migrate to quantum mode to preserve prior semantics; new jobs
+explicitly default to classical. No model or threshold is changed.
+
+Additional authenticated endpoints provide owned dataset/job lists,
+`/jobs/{id}/summary`, `/jobs/{id}/transactions`, `/transactions/{id}` and
+`/jobs/{id}/export`. Summaries aggregate committed scores; transaction queries
+support ID search, decision/score filters and pagination. Exports include
+provenance, mode, model version, scores, timestamped reviewer opinions and audit
+events. Reviews remain separate from uploaded labels. `/research/results` and
+`/research/diagnostics` read saved aggregates only.
+
+Runtime state may also reside in subdirectories of `service-data/`.
+See [frontend.md](frontend.md) for current verification and limitations.
+The legacy offline helper remains a cascade scorer; verification against it
+must account for the service's new explicit mode selection.

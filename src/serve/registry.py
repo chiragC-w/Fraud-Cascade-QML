@@ -1,4 +1,4 @@
-﻿"""Read-only registry for operator-selected, trusted frozen artifacts."""
+"""Read-only registry for operator-selected, trusted frozen artifacts."""
 import json
 from pathlib import Path
 import threading
@@ -51,7 +51,9 @@ class FrozenModel:
         raw = quadratic_scores(model['reducer'].transform(X), model, self.cfg['quantum']['chunk_rows'])
         return probability(model['calibrator'], raw)
 
-    def score(self, transaction):
+    def score(self, transaction, mode='classical'):
+        if mode not in {'classical', 'quantum'}:
+            raise ValueError('Unknown scoring mode')
         started = time.perf_counter()
         row = {'Time': transaction.Time, 'Amount': transaction.Amount, 'Class': 0,
                **{f'V{i+1}': v for i,v in enumerate(transaction.V)}}
@@ -63,7 +65,7 @@ class FrozenModel:
             raise ValueError('Invalid Stage-1 probability')
         value, route, events = stage_score, 'classical', []
         band = self.settings['quantum_cascade']
-        if bool(((stage_values >= band['low']) & (stage_values <= band['high']))[0]):
+        if mode == 'quantum' and bool(((stage_values >= band['low']) & (stage_values <= band['high']))[0]):
             if float(np.max(np.abs(self.stage['prepare'].transform(X)))) > self.cfg['hybrid']['drift_max_mean_shift']:
                 route = 'drift_fallback'
             elif not self.quantum_slot.acquire(blocking=False):
@@ -95,7 +97,7 @@ class FrozenModel:
                     value, route = stage_score, 'quantum_fallback'
             if 'fallback' in route:
                 events.append(route)
-        threshold_set = self.settings['stage1_thresholds'] if 'fallback' in route else band['thresholds']
+        threshold_set = self.settings['stage1_thresholds'] if mode == 'classical' or 'fallback' in route else band['thresholds']
         threshold = threshold_set[self.settings['deployment_threshold_strategy']]
         return {'score': value, 'decision': 'review' if np.asarray([value], dtype=stage_values.dtype)[0] >= threshold else 'legitimate',
                 'stage_used': route, 'model_version': self.version,
