@@ -34,7 +34,7 @@ Windows and Python 3.13.17 are the inspected environment. Git, network access to
 
 ## 3. Setup - Works from GitHub alone
 
-Follow quick-start steps 1-7. No activation is required: the explicit `.\.venv\Scripts\python.exe` path always selects the isolated interpreter. `python -m pytest tests -q` is the test command when `python` refers to that environment; the full path above avoids ambiguity. Installing packages does not provide real data or trained models. For the synthetic demo, finish steps 8-10. The smoke profile uses 1,000 synthetic rows, two folds/trials, one seed, two autoencoder epochs and 20 bootstrap resamples; it is not the ULB benchmark.
+Follow quick-start steps 1-7. Activate the environment before launching the app as shown in section 7. The explicit `.\.venv\Scripts\python.exe` path in the other commands selects the isolated interpreter. `python -m pytest tests -q` is the test command when `python` refers to that environment; the full path above avoids ambiguity. Installing packages does not provide real data or trained models. For the synthetic demo, finish steps 8-10. The smoke profile uses 1,000 synthetic rows, two folds/trials, one seed, two autoencoder epochs and 20 bootstrap resamples; it is not the ULB benchmark.
 
 ## 4. What is NOT in Git - Works from GitHub alone
 
@@ -95,6 +95,7 @@ A completed **synthetic** run from the quick start is sufficient; ULB data is op
 $env:CODERED_API_KEYS = & .\.venv\Scripts\python.exe -c "import json,secrets; print(json.dumps({'analyst':secrets.token_urlsafe(32)}))"
 $env:CODERED_UI_PRINCIPAL = 'analyst'
 $env:CODERED_MODEL_RUNS = '{"default":"synthetic-check"}'
+.\.venv\Scripts\Activate.ps1
 .\.venv\Scripts\python.exe -m app.launch
 ```
 
