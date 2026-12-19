@@ -345,8 +345,12 @@ def test_proxy_client_identity(monkeypatch):
     assert Quota().client(scope) == "127.0.0.1"
     monkeypatch.setenv("CODERED_TRUSTED_PROXIES", "::1, 127.0.0.1")
     quota = Quota()
-    assert quota.client(scope) == "192.0.2.1"
+    assert quota.client(scope) == "192.0.2.2"
     assert quota.client(dict(scope, client=("192.0.2.3", 80))) == "192.0.2.3"
+    spoofed = dict(scope, headers=[(b"x-forwarded-for", b"1.2.3.4, 192.0.2.2")])
+    assert quota.client(spoofed) == "192.0.2.2"
+    malformed = dict(scope, headers=[(b"x-forwarded-for", b"192.0.2.2, garbage")])
+    assert quota.client(malformed) == "127.0.0.1"
     scope["headers"] = [(b"x-forwarded-for", b"192.0.2.1," * 200)]
     assert quota.client(scope) == "127.0.0.1"
 

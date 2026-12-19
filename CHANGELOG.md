@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Added keyboard-accessible hover and focus help cards across the studio and managed portal, covering scores, routing bands, review states, metrics, provenance and export contents.
+- Added `DELETE /datasets/{dataset_id}` to remove an owner's dataset, scores, reviews, jobs and retry keys atomically; queued or running jobs block deletion with HTTP 409.
+- Added `CODERED_AUDIT_RETENTION_DAYS` (default 30 days) and hourly audit pruning by the historical worker, plus `CODERED_AUTH_AUDIT_LIMIT` (default 3 per client and window) for failed key attempts.
+- Added `CODERED_TRUSTED_PROXIES` for anonymous rate-limit identity behind a trusted reverse proxy, and a single-worker guard that rejects `WEB_CONCURRENCY` or `UVICORN_WORKERS` above 1 unless `CODERED_ALLOW_MULTI_WORKER=1`.
+- Added `CODERED_REQUIRE_SECRETS=1` to require an explicit stable `DJANGO_SECRET_KEY`, and a startup warning when `DJANGO_ALLOWED_HOSTS` includes non-loopback hosts without `CODERED_ALLOW_REMOTE_PORTAL=1`.
+- Added `make lint`, `make security` and `make ci` targets.
+
+### Changed
+
+- `make serve` now binds `127.0.0.1` instead of all interfaces.
+- Historical uploads delete their temporary CSV after ingestion or rejection; `CODERED_RATE_LIMIT` also covers authenticated reads of `/audit`, `/jobs/{job_id}/scores`, `/datasets/{dataset_id}` and `/transactions/{transaction_id}/explanation`.
+- Corrected stale repository links and replaced machine-specific paths in documentation.
+
+### Fixed
+
+- Bound unauthenticated audit-log writes and added retention so failed key attempts can no longer grow the database without limit.
+- Historical batch responses return HTTP 404 if a concurrent dataset deletion removes the job.
+
 ## v0.1.0
 
 [Release notes and upgrade guide](docs/releases/v0.1.0.md) · [Quick start](README.md#quick-start) · [Operator runbook](docs/ops.md)

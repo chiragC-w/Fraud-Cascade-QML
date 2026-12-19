@@ -91,12 +91,17 @@ class Quota:
             return peer
         chain = Headers(scope=scope).get("x-forwarded-for", "")
         if len(chain) <= 1024:
-            for item in chain.split(","):
+            # Walk from the trusted edge inward: only the rightmost untrusted
+            # hop was appended by a proxy we trust. Invalid entries fail closed.
+            for item in reversed(chain.split(",")):
+                item = item.strip()
+                if not item or "%" in item:
+                    return peer
                 try:
-                    hop = ip_address(item.strip())
+                    hop = ip_address(item)
                 except ValueError:
-                    continue
-                if hop not in self.proxies and "%" not in item:
+                    return peer
+                if hop not in self.proxies:
                     return str(hop)
         return peer
 

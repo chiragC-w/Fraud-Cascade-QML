@@ -1,20 +1,20 @@
 # CodeRed platform verification
 
-## Windows verification, 19 December 2026
+## Windows verification, 20 December 2026
 
-After adding workspace predicates to case review and handoff writes, all three suites passed in the local Windows `.venv`. See [platform checks](setup.md#platform-checks) for setup and smoke commands.
+After adding the audit hardening (bounded failed-auth audit writes, audit retention, dataset deletion, a single-worker guard, rate-limited authenticated reads and trusted-proxy handling), explicit production secret checks and portal hover cards, all three suites passed in the local Windows `.venv`. See [platform checks](setup.md#platform-checks) for setup and smoke commands.
 
 | Command | Result | Time |
 | --- | --- | --- |
-| `python -m pytest tests -q` | 176 passed | 24.68 s |
-| `python frontend/manage.py test` | 41 OK | 9.052 s |
-| `python -m django test app.portal.tests --settings=app.portal.settings` | 5 OK | 0.376 s |
+| `python -m pytest tests -q` | 189 passed | 27.32 s |
+| `python frontend/manage.py test` | 42 OK | 10.139 s |
+| `python -m django test app.portal.tests --settings=app.portal.settings` | 6 OK | 1.095 s |
 
 Pytest emitted one deprecation warning for Starlette's use of the AnyIO `BlockingPortal` alias. Both Django system checks reported no issues.
 
 Recent regression coverage includes the following checks.
 
-* **Security and isolation.** [Rate limits](../tests/test_hardening.py) cover HTTP 429 on `/explain`. [Credential tests](../tests/test_local_setup.py) check persistent Django signing keys and rejection of invalid private files. [Job tests](../tests/test_analyst.py) reject cross-workspace writes. The separate [Django portal suite](../app/portal/tests.py) checks constant-time preview token comparison.
+* **Security and isolation.** [Rate limits](../tests/test_hardening.py) cover HTTP 429 on `/explain` and authenticated reads, bounded failed-auth audit writes, audit retention, dataset deletion, the single-worker guard and trusted-proxy client identity. [Credential tests](../tests/test_local_setup.py) check persistent Django signing keys and rejection of invalid private files. [Job tests](../tests/test_analyst.py) reject cross-workspace writes. The separate [Django portal suite](../app/portal/tests.py) checks constant-time preview token comparison and help-card markup. [Studio tests](../frontend/tests.py) check the keyboard-accessible hover cards on key pages.
 * **Inference and caching.** [Studio tests](../tests/test_studio_inference.py) verify single-pass quantum scoring, exact Stage 1 recovery, SQLite explanation reuse across restarts, model-version isolation and recovery from cache errors.
 * **Analyst workflow.** The [portal integration test](../tests/test_portal_e2e.py) uploads a synthetic CSV, rejects invalid and cross-session preview tokens, polls the batch to completion, escalates two cases and verifies their history and the exported CSV. It uses temporary storage and in-process HTTP clients, then checks the frozen fixture digest. It requires no ULB data.
 
