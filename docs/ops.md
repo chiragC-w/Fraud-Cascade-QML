@@ -47,6 +47,14 @@ Expect HTTP 200 and an ID on each response. Open the portal score page with a fr
 3. For Studio update `STUDIO_API_KEY` in both services. In Compose, stop both services, snapshot the protected credentials volume separately and replace only `/app/auth/studio.key` atomically with 64 lowercase hex characters owned by UID 10001, mode 0600. Use a trusted maintenance process. Keep the portal mount read-only. Do not delete the workspace volume. Rotate `DJANGO_SECRET_KEY` separately and require new signed-cookie sessions.
 4. Restart the API, then its clients and Django. A model reload does not reload secrets. Confirm readiness, a successful authenticated read with the new key and HTTP 401 for the old key through a secure test client. Confirm owner history remains visible. Revoke superseded secret versions, clear stale overrides and record the change. Never roll back to compromised credentials.
 
+### Rotate the Django signing key
+
+Changing `DJANGO_SECRET_KEY` invalidates existing signed portal sessions. Warn analysts to finish pending forms and save their batch IDs before the restart. Staff mode, the selected batch and the CSV preview token are session state. Analysts need to reopen the portal, select the intended mode and upload any unsubmitted CSV again. Saved cases, jobs and review history remain in SQLite.
+
+Replace only the signing key in the active secret source. The process environment takes precedence over `.env`, then `service-data/desktop/.credentials.env` (under `/app` in the Compose portal). Preserve the other credentials and file permissions. Restart all portal workers together with the same new key. A restart also clears in-memory previews even when the signing key stays the same.
+
+Check that a pre-rotation browser session no longer restores its selected batch and that a fresh session can open existing cases. Verify any upstream sign-in separately. Rotating this key leaves scoring API keys unchanged.
+
 ## Back up a consistent recovery set
 
 Suggested starting targets are daily backups, a recovery point within 24 hours and a four-hour recovery window. Agree stricter targets with the data owner when needed. Back up before migrations and model changes, and rehearse recovery quarterly.
