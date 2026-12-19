@@ -1,8 +1,16 @@
 # CodeRed platform verification
 
-## Windows pytest results, 19 December 2026
+## Windows verification, 19 December 2026
 
-`pytest tests -q` passed **176 tests in 23.83 seconds** in the locked Windows environment. The two warnings concern deprecated OpenTelemetry and Starlette test client APIs. This command runs the pytest suite only. See [platform checks](setup.md#platform-checks) for the separate Django suites and live smoke commands.
+After adding workspace predicates to case review and handoff writes, all three suites passed in the local Windows `.venv`. See [platform checks](setup.md#platform-checks) for setup and smoke commands.
+
+| Command | Result | Time |
+| --- | --- | --- |
+| `python -m pytest tests -q` | 176 passed | 24.68 s |
+| `python frontend/manage.py test` | 41 OK | 9.052 s |
+| `python -m django test app.portal.tests --settings=app.portal.settings` | 5 OK | 0.376 s |
+
+Pytest emitted one deprecation warning for Starlette's use of the AnyIO `BlockingPortal` alias. Both Django system checks reported no issues.
 
 Recent regression coverage includes the following checks.
 
@@ -12,15 +20,13 @@ Recent regression coverage includes the following checks.
 
 ## Platform checks, 18 December 2026
 
-The following results cover the earlier Windows and Linux x86-64 Docker Desktop checks. The Linux pytest suite was not rerun on 19 December. Native macOS and hosted GitHub Actions remain unverified.
+The following checks predate the workspace changes. The [v0.1.0 tag workflow](https://github.com/chiragC-w/Fraud-Cascade-QML/actions/runs/50496387546) subsequently passed on Windows, Ubuntu and macOS, including Docker and security checks. That workflow covered the tagged release. The workspace changes above were verified locally on Windows.
 
 Commands used the project virtual environment. Windows used Python 3.13.17. The Linux check used Python 3.13 in a disposable Debian container with networking disabled, a source archive without local credentials or runs, and the frozen image's installed packages.
 
 | Command | Windows | Linux container |
 | --- | --- | --- |
 | `python -m pytest -q --tb=short` | Passed in 19.98 s | Passed in 11.87 s |
-| `python frontend/manage.py test` | 37 OK | 37 OK |
-| `python -m django test app.portal.tests --settings=app.portal.settings` | 4 OK | 4 OK |
 | `python -m pip check` | No broken requirements | No broken requirements |
 | `python -m launcher.smoke` | Frozen scoring ready, 40 rows | Frozen scoring ready, 40 rows |
 | `python -m launcher.smoke --simulator` | Synthetic simulator, 40 rows | Synthetic simulator, 40 rows |
@@ -45,7 +51,7 @@ Docker Desktop initially had a stopped Linux engine. After `docker desktop start
 * The simulator project used `docker compose -p coderedp4 up --build -d --wait --wait-timeout 120` with `CODERED_PORT=18081`. Both services became healthy. The host and in-container smoke checks passed. Both processes ran as UID/GID 10001. Only the API could write credentials, the portal could write its workspace, and neither could write runs or see the host environment file.
 * The frozen project used `docker compose -p coderedfrozenp4 -f docker-compose.yml -f docker-compose.frozen.yml up --build -d --wait --wait-timeout 180` with `CODERED_PORT=18082` and `CODERED_RUN_PATH=./runs/demo`. Both services became healthy and host scoring passed. The build began before the startup fix. A second run recreated the stack with the revised API and smoke modules mounted read-only. The in-container check passed and the API could not write the mounted completion marker. No application exceptions or warnings appeared in that log check. Pip emitted a build-time root installation warning during image construction.
 * Both projects were stopped with `docker compose down`. Named volumes were retained. The workflow now checks frozen Compose scoring on a disposable copy of the Ubuntu runner's synthetic demo alongside the independent simulator job.
-* `actionlint .github/workflows/ci.yaml` passed. Ruff lint and format checks passed for the stack, smoke, integrity, studio API and portability tests. The workflow targets Ubuntu, macOS 15 and Windows. An actual hosted matrix run still requires a push or pull request.
+* `actionlint .github/workflows/ci.yaml` passed. Ruff lint and format checks passed for the stack, smoke, integrity, studio API and portability tests.
 
 ## Frozen data and provenance
 

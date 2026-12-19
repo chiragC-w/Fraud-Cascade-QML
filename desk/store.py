@@ -407,8 +407,8 @@ class Store:
                     else row["mode"]
                 )
                 db.execute(
-                    "UPDATE cases SET status=?,assignee=?,updated=?,mode=? WHERE id=?",
-                    (status, owner, now, mode, cid),
+                    "UPDATE cases SET status=?,assignee=?,updated=?,mode=? WHERE id=? AND workspace=?",
+                    (status, owner, now, mode, cid, self.workspace),
                 )
                 detail = note + (
                     " · Assigned to " + owner if action == "assign" else ""
@@ -524,7 +524,8 @@ class Store:
             )
             if payload:
                 db.execute(
-                    "UPDATE cases SET payload=? WHERE id=?", (json.dumps(payload), cid)
+                    "UPDATE cases SET payload=? WHERE id=? AND workspace=?",
+                    (json.dumps(payload), cid, self.workspace),
                 )
             band = (
                 "High"
@@ -535,7 +536,7 @@ class Store:
             )
             db.execute(
                 """UPDATE cases SET result=?,score=?,route=?,band=?,status=?,updated=?,effects=?
-                          WHERE id=?""",
+                          WHERE id=? AND workspace=?""",
                 (
                     json.dumps(result),
                     result["score"],
@@ -545,6 +546,7 @@ class Store:
                     now,
                     json.dumps(effects),
                     cid,
+                    self.workspace,
                 ),
             )
         return True
