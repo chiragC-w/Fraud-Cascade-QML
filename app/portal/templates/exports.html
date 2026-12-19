@@ -3,10 +3,10 @@
 {% block crumb %}Export{% endblock %}
 {% block heading %}Export cases{% endblock %}
 {% block subtitle %}Download a CSV of saved decisions and review details for this workspace.{% endblock %}
-{% block action %}<a href="{% url 'export' %}">Download all cases &darr;</a>{% endblock %}
+{% block action %}<a href="{% url 'export' %}">Download all cases &darr;</a> {% include "includes/hovercard.html" with card=cards.csv only %}{% endblock %}
 {% block content %}
 <article>
-  <div class="row"><h2>Recent scoring batches</h2><a href="{% url 'queue' %}">Filter cases in review &rarr;</a></div>
+  <div class="row"><h2>Recent scoring batches {% include "includes/hovercard.html" with card=cards.jobs only %}</h2><a href="{% url 'queue' %}">Filter cases in review &rarr;</a></div>
   <p>Exports include rows saved at download time. For a complete file, check that the batch has finished in Live batches.</p>
   {% for job in jobs %}
     <div class="line">

@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -23,6 +24,27 @@ RESPONSE = {
 
 @override_settings(API_URL="http://127.0.0.1:8000", API_KEY="private-key")
 class StudioTests(SimpleTestCase):
+    @patch("services.scoring_client.status", return_value=(True, "Verified"))
+    def test_help_cards(self, status):
+        for path, topic in [
+            ("/", "stage1"),
+            ("/batch/", "duplicate"),
+            ("/queue/", "risk"),
+            ("/benchmarks/", "recall"),
+            ("/diagnostics/", "kernel"),
+            ("/dataset/", "scan"),
+        ]:
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                html = response.content.decode()
+                triggers = re.findall(r'aria-describedby="(help-[^"]+)"', html)
+                self.assertIn("help-" + topic, triggers)
+                self.assertEqual(len(triggers), len(set(triggers)))
+                self.assertContains(response, 'role="img" tabindex="0" aria-label="About ', count=len(triggers))
+                for target in triggers:
+                    self.assertContains(response, f'id="{target}" role="tooltip"', count=1)
+
+
     @patch("httpx.request", side_effect=httpx.ConnectError("secret"))
     def test_offline(self, request):
         self.assertContains(self.client.get("/"), "Offline")
@@ -72,6 +94,8 @@ class StudioTests(SimpleTestCase):
         )
         response = self.client.post("/score/", PAYLOAD)
         self.assertContains(response, "CLASSICAL FALLBACK")
+        for topic in ("score", "threshold", "drift_fallback", "effects"):
+            self.assertContains(response, f'aria-describedby="help-{topic}"')
         self.assertContains(response, "LEGITIMATE")
         self.assertContains(response, "0.150000000")
         self.assertEqual(request.call_args.kwargs["json"]["V"], list(range(1, 29)))

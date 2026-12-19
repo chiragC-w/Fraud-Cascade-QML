@@ -1,0 +1,6 @@
+{% if route == "classical" %} {% include "includes/hovercard.html" with card=cards.classical only %}
+{% elif route == "quantum" %} {% include "includes/hovercard.html" with card=cards.quantum only %}
+{% elif route == "drift_fallback" %} {% include "includes/hovercard.html" with card=cards.drift_fallback only %}
+{% elif route == "quantum_busy_fallback" %} {% include "includes/hovercard.html" with card=cards.quantum_busy_fallback only %}
+{% elif route == "quantum_fallback" %} {% include "includes/hovercard.html" with card=cards.quantum_fallback only %}
+{% else %} {% include "includes/hovercard.html" with card=cards.route only %}{% endif %}

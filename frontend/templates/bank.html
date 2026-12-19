@@ -3,8 +3,8 @@
 {% block action %}<form method="post" action="/mode/">{% csrf_token %}{% if staff %}<button name="staff" value="no">Return to analyst mode</button>{% else %}<button name="staff" value="yes" class="primary">No analyst available</button>{% endif %}</form>{% endblock %}
 {% block content %}
 <div class="note warn">Manual / Rule Fallback — Not ML/Quantum Model Score. Follow your institution’s procedures. No transaction is blocked, released or approved here.</div>
-<div class="columns"><article><h2>Check a new transaction</h2><p>Enter only what you know. Use the scoring studio in staff mode for a complete set of signals.</p>
+<div class="columns"><article><h2>Check a new transaction {% include "includes/hovercard.html" with card=cards.checks only %}</h2><p>Enter only what you know. Use the scoring studio in staff mode for a complete set of signals.</p>
 <form method="post">{% csrf_token %}<input type="hidden" name="key" value="{{ key }}">{{ form.as_p }}<button class="primary spaced">Check details →</button></form>
 <p><a href="/batch/?manual=yes">Check a small file with manual rules →</a></p></article>
-<article><h2>Pending checks · Urgent first</h2>{% for c in cases %}<div class="row line"><a href="/bank/{{ c.id }}/">#{{ c.id }} · {{ c.payload.Amount|default_if_none:"Missing amount" }}</a><span class="pill {{ c.band }}">{{ c.band }}</span><span>{{ c.source }}</span></div>{% empty %}<p>No open cases.</p>{% endfor %}</article></div>
+<article><h2>Pending checks · Urgent first {% include "includes/hovercard.html" with card=cards.risk only %}</h2>{% for c in cases %}<div class="row line"><a href="/bank/{{ c.id }}/">#{{ c.id }} · {{ c.payload.Amount|default_if_none:"Missing amount" }}</a><span class="pill {{ c.band }}">{{ c.band }}</span><span>{{ c.source }}</span></div>{% empty %}<p>No open cases.</p>{% endfor %}</article></div>
 {% endblock %}

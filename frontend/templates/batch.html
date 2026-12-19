@@ -3,7 +3,7 @@
 {% block content %}
 {% if error %}<p><a href="/batch/sample.csv">Download a valid synthetic CSV</a> to compare headers and retry.</p>{% endif %}
 {% if duplicate %}<p class="note">Duplicate submission suppressed. Showing the existing job.</p>{% endif %}
-<div class="columns"><article><h2>New scoring job</h2>
+<div class="columns"><article><h2>New scoring job {% include "includes/hovercard.html" with card=cards.duplicate only %}</h2>
 <p>CSV · Time, V1–V28, Amount, optional Class. Labels are excluded from scoring. Up to 5,000 rows and 10 MB.</p>
 <form method="post" enctype="multipart/form-data">{% csrf_token %}
 <input class="spaced" type="file" name="file" accept=".csv" aria-label="Transactions">
@@ -13,11 +13,11 @@
 {% if current %}<div class="row"><h2>{{ current.kind }}</h2><span class="pill" id="state" role="status">{{ current.state }}</span></div>
 <p>{{ current.source }}</p><code class="hash">{{ current.id }}</code>
 <progress id="live" value="{{ current.done }}" max="{{ current.total }}" aria-label="Rows processed" data-job="{{ current.id }}"></progress>
-<div class="row"><code id="count">{{ current.done }} / {{ current.total }}</code><span id="time">{{ current.elapsed }}s elapsed</span></div>
+<div class="row"><code id="count">{{ current.done }} / {{ current.total }}</code><span id="time">{{ current.elapsed }}s elapsed</span> {% include "includes/hovercard.html" with card=cards.progress only %}</div>
 <div id="issue" role="status">{{ current.info.error }}</div>
 <p id="retry-job" {% if current.state != 'failed' %}hidden{% endif %}>Fix the issue and submit the same input to retry. <a href="/diagnostics/">Inspect diagnostics</a></p>
-<div id="routes">{% for route,n in current.info.routes.items %}<span class="pill">{{ route }} · {{ n }}</span> {% endfor %}</div>
-<div class="badges">{% if current.kind == 'Batch' %}<a href="/queue/?job={{ current.id }}">Review this batch →</a><a href="/queue/export/?job={{ current.id }}">Export CSV</a>{% else %}<a href="/dataset/">Open ULB assessment →</a>{% endif %}</div>
+<div class="row"><div id="routes">{% for route,n in current.info.routes.items %}<span class="pill">{{ route }} · {{ n }}</span> {% endfor %}</div><span>Routes {% include "includes/hovercard.html" with card=cards.route only %}</span></div>
+<div class="badges">{% if current.kind == 'Batch' %}<a href="/queue/?job={{ current.id }}">Review this batch →</a><a href="/queue/export/?job={{ current.id }}">Export CSV</a> {% include "includes/hovercard.html" with card=cards.csv only %}{% else %}<a href="/dataset/">Open ULB assessment →</a>{% endif %}</div>
 {% else %}<h2>Waiting for a job</h2><p>Start with the synthetic sample or submit a CSV. Progress updates automatically.</p>{% endif %}</article></div>
-<article><div class="row"><h2>Recent jobs</h2><small role="status" id="connection">Connecting to monitor…</small></div><div id="recent">{% for item in jobs %}<div class="row line" data-row="{{ item.id }}"><a href="?job={{ item.id }}">{{ item.source }}</a><code>{{ item.when }}</code><span>{{ item.done }} / {{ item.total }} · {{ item.state }}</span></div>{% endfor %}</div><p id="no-jobs" {% if jobs %}hidden{% endif %}>No jobs for this run.</p></article>
+<article><div class="row"><h2>Recent jobs {% include "includes/hovercard.html" with card=cards.jobs only %}</h2><small role="status" id="connection">Connecting to monitor…</small></div><div id="recent">{% for item in jobs %}<div class="row line" data-row="{{ item.id }}"><a href="?job={{ item.id }}">{{ item.source }}</a><code>{{ item.when }}</code><span>{{ item.done }} / {{ item.total }} · {{ item.state }}</span></div>{% endfor %}</div><p id="no-jobs" {% if jobs %}hidden{% endif %}>No jobs for this run.</p></article>
 {% endblock %}

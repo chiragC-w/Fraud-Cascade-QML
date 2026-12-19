@@ -22,15 +22,15 @@
 {% if cid %}<div class="badges"><a href="/queue/{{ cid }}/">Inspect case #{{ cid }}</a><a href="/bank/{{ cid }}/">Staff verification →</a></div>{% endif %}
 {% if 'fallback' in result.stage_used %}<p class="note warn">Secondary scoring unavailable. Stage 1 was retained. Open staff verification for a separate manual check.</p>{% endif %}
 {% if mismatch %}<p class="note warn">Live model differs from the selected reports or cannot be matched.</p>{% endif %}
-<div class="badges"><b class="pill {% if result.decision == 'review' %}danger{% else %}clear{% endif %}">{% if result.decision == 'review' %}FRAUD ALERT · REVIEW{% else %}LEGITIMATE{% endif %}</b>
-<b class="pill">{% if result.stage_used == 'quantum' %}QUANTUM ROUTE{% elif result.stage_used == 'classical' %}EARLY EXIT{% else %}CLASSICAL FALLBACK{% endif %}</b></div>
-<div class="gauge"><small>Fraud probability</small><strong>{{ result.score|floatformat:9 }}</strong>
-<div id="track" data-score="{{ result.score }}" data-cut="{{ result.threshold }}"><i></i><em></em></div><div class="row">0 <code>Threshold {{ result.threshold|floatformat:9 }}</code> 1</div></div>
-<ol><li>Stage 1 score <code>{{ result.stage1|floatformat:12 }}</code></li>
-<li>Band check · {% if result.in_band %}Inside{% else %}Outside{% endif %}<code>{{ result.low|floatformat:12 }} – {{ result.high|floatformat:12 }}</code></li>
+<div class="badges"><b class="pill {% if result.decision == 'review' %}danger{% else %}clear{% endif %}">{% if result.decision == 'review' %}FRAUD ALERT · REVIEW{% else %}LEGITIMATE{% endif %}</b> {% include "includes/hovercard.html" with card=cards.decision only %}
+<b class="pill">{% if result.stage_used == 'quantum' %}QUANTUM ROUTE{% elif result.stage_used == 'classical' %}EARLY EXIT{% else %}CLASSICAL FALLBACK{% endif %}</b>{% include "includes/route_help.html" with route=result.stage_used %}</div>
+<div class="gauge"><small>Fraud probability {% include "includes/hovercard.html" with card=cards.score only %}</small><strong>{{ result.score|floatformat:9 }}</strong>
+<div id="track" data-score="{{ result.score }}" data-cut="{{ result.threshold }}"><i></i><em></em></div><div class="row">0 <code>Threshold {{ result.threshold|floatformat:9 }} {% include "includes/hovercard.html" with card=cards.threshold only %}</code> 1</div></div>
+<ol><li>Stage 1 score {% include "includes/hovercard.html" with card=cards.stage1 only %} <code>{{ result.stage1|floatformat:12 }}</code></li>
+<li>Band check {% include "includes/hovercard.html" with card=cards.band only %} · {% if result.in_band %}Inside{% else %}Outside{% endif %}<code>{{ result.low|floatformat:12 }} – {{ result.high|floatformat:12 }}</code></li>
 <li>{% if result.stage_used == 'quantum' %}Quantum kernel + logistic combiner{% else %}Stage 1 retained{% endif %}<code>{{ result.stage_used }}</code></li>
 <li>Final calibrated probability<code>{{ result.score|floatformat:9 }}</code></li></ol>
-<small>Scorer version · {{ result.latency_ms|floatformat:2 }} ms inference</small><code class="hash">{{ result.model_version }}</code>
+<small>Scorer version {% include "includes/hovercard.html" with card=cards.version only %} · {{ result.latency_ms|floatformat:2 }} ms inference {% include "includes/hovercard.html" with card=cards.latency only %}</small><code class="hash">{{ result.model_version }}</code>
 {% include "includes/effects.html" with compact=True route=result.stage_used %}
 {% else %}<div class="empty">{% include "includes/icon.html" with icon="pulse" %}<h3>Ready for a transaction</h3>Submit the form to see the probability, validation threshold and routing trace.</div>{% endif %}</article></div>
 {% endblock %}

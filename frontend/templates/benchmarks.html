@@ -18,7 +18,7 @@
 <div class="plot short"><canvas id="ci"></canvas></div>
 {% for item in charts.ci %}<div class="row note">{% cycle "Classical only" "RBF control" %}<code>{{ item.difference|floatformat:6 }} [{{ item.ci95.0|floatformat:6 }}, {{ item.ci95.1|floatformat:6 }}]</code>{% if item.interval_excludes_zero %}Excludes zero{% else %}<b class="pill warn">Includes zero</b>{% endif %}</div>{% endfor %}
 {% else %}No paired intervals available.{% endif %}</article>
-<article><h2>Frozen operating points</h2><div class="scroll"><table><thead><tr><th>Model</th><th>Threshold</th><th>Recall</th><th>False alarm rate</th><th>Precision</th><th>Expected cost</th></tr></thead>
+<article><h2>Frozen operating points</h2><div class="scroll"><table><thead><tr><th>Model</th><th>Threshold {% include "includes/hovercard.html" with card=cards.threshold only %}</th><th>Recall {% include "includes/hovercard.html" with card=cards.recall only %}</th><th>False alarm rate {% include "includes/hovercard.html" with card=cards.fpr only %}</th><th>Precision {% include "includes/hovercard.html" with card=cards.precision only %}</th><th>Expected cost {% include "includes/hovercard.html" with card=cards.cost only %}</th></tr></thead>
 <tbody>{% for row in charts.operating %}<tr><td>{% cycle 'Classical only' 'RBF control' 'Quantum cascade' %}</td>{% for value in row %}<td>{{ value|floatformat:6 }}</td>{% endfor %}</tr>{% empty %}<tr><td>Metrics unavailable</td></tr>{% endfor %}</tbody></table></div></article>
 {{ charts|json_script:"report" }}<script defer src="{% static 'chart.js' %}"></script><script defer src="{% static 'plots.js' %}"></script>
 {% endblock %}

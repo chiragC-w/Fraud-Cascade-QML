@@ -131,3 +131,38 @@ if(document.getElementById("eda")){
       options:{maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{type:key==="classes"?"logarithmic":"linear"}}}});
   }
 }
+
+// CSS handles disclosure. Anchor to the trigger when viewport measurements are available.
+(() => {
+  const cards = document.querySelectorAll(".hovercard");
+  function place(card) {
+    const box = card.getBoundingClientRect();
+    const tip = card.querySelector(".help-copy");
+    const half = tip.offsetWidth / 2;
+    const center = box.left + box.width / 2;
+    tip.style.left = Math.max(half + 12, Math.min(center, innerWidth - half - 12)) + "px";
+    const above = box.top - tip.offsetHeight - 8;
+    const below = box.bottom + 8;
+    tip.style.bottom = "auto";
+    const top = above >= 8 ? above : Math.min(below, innerHeight - tip.offsetHeight - 8);
+    tip.style.top = Math.max(8, top) + "px";
+  }
+  for (const card of cards) {
+    const show = () => {
+      for (const other of cards) other.classList.toggle("dismissed", other !== card);
+      place(card);
+    };
+    card.addEventListener("mouseenter", show);
+    card.addEventListener("focusin", show);
+  }
+  function reposition() {
+    document.querySelectorAll(".hovercard:is(:hover,:focus-within)").forEach(place);
+  }
+  document.addEventListener("scroll", reposition, {capture: true, passive: true});
+  window.addEventListener("resize", reposition);
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      for (const card of cards) card.classList.add("dismissed");
+    }
+  });
+})();

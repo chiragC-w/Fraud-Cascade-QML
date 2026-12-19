@@ -29,13 +29,13 @@
 <div class="row"><h2>Decision pipeline</h2><span class="pill">Hybrid cascade</span></div>
 <div class="flow">
 <div>{% include "includes/icon.html" with icon="db" %}<b>Preprocessing</b>log1p(Amount)<br>Cyclic time</div>
-<div>{% include "includes/icon.html" with icon="pulse" %}<b>Stage 1</b>{% if cascade.stage1.name == 'rbf_svm' %}RBF-SVM{% else %}{{ cascade.stage1.name|default:"Unknown"|upper }}{% endif %}<br>Calibrated score</div>
-<div>{% include "includes/icon.html" with icon="route" %}<b>Band check</b>Outside band<br>→ Early exit</div>
+<div>{% include "includes/icon.html" with icon="pulse" %}<b>Stage 1 {% include "includes/hovercard.html" with card=cards.stage1 only %}</b>{% if cascade.stage1.name == 'rbf_svm' %}RBF-SVM{% else %}{{ cascade.stage1.name|default:"Unknown"|upper }}{% endif %}<br>Calibrated score</div>
+<div>{% include "includes/icon.html" with icon="route" %}<b>Band check {% include "includes/hovercard.html" with card=cards.band only %}</b>Outside band<br>→ Early exit</div>
 <div>{% include "includes/icon.html" with icon="atom" %}<b>Stage 2</b>Quantum kernel<br>Logistic combiner</div>
-<div>{% include "includes/icon.html" with icon="check" %}<b>Decision</b>Validation threshold<br>Review or clear</div></div>
+<div>{% include "includes/icon.html" with icon="check" %}<b>Decision {% include "includes/hovercard.html" with card=cards.decision only %}</b>Validation threshold<br>Review or clear</div></div>
 <div class="note">↳　<b>Classical fallback</b>　Drift, timeout, saturation or kernel failure returns the Stage 1 score.</div>
 </article>
-<div class="columns"><article><div class="row"><h2>Average precision</h2><a href="/benchmarks/">Benchmarks →</a></div>
+<div class="columns"><article><div class="row"><h2>Average precision {% include "includes/hovercard.html" with card=cards.ap only %}</h2><a href="/benchmarks/">Benchmarks →</a></div>
 {% for value in models.ap %}<div class="bar"><div class="row">{% cycle 'Classical only' 'RBF control' 'Quantum cascade' %}<code>{{ value|floatformat:6 }}</code></div><meter min="0" max="1" value="{{ value }}"></meter></div>{% empty %}Metrics unavailable{% endfor %}</article>
 <article><div class="row"><h2>Evaluation snapshot</h2><a href="/diagnostics/">Audit →</a></div>
 <dl><dt>Test transactions</dt><dd>{{ data.test_rows|default:"—" }}</dd><dt>Fraud cases</dt><dd>{{ data.test_frauds|default_if_none:"—" }}</dd><dt>Quantum band</dt><dd>{{ data.cascade_band.quantum_rows|default_if_none:"—" }}</dd></dl>

@@ -4,6 +4,7 @@ from django import forms
 from django.conf import settings
 from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
+from services.help_cards import CARDS
 from services import report_loader as reports
 from services import scoring_client as api
 from services import workspace as ws
@@ -26,6 +27,7 @@ def context(request):
         else "reports/"
     )
     return {
+        "cards": CARDS,
         "page": request.resolver_match.url_name,
         "data": data,
         "staff": request.session.get("staff"),

@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block title %}Review queue{% endblock %}{% block crumb %}Review queue{% endblock %}
 {% block heading %}Analyst review queue{% endblock %}{% block subtitle %}Highest score first. Manual checks have no probability. Review decisions never change payments.{% endblock %}
-{% block action %}<a class="primary" href="/queue/export/?{{ query }}">Export matches ↓</a>{% endblock %}
+{% block action %}<a class="primary" href="/queue/export/?{{ query }}">Export matches ↓</a> {% include "includes/hovercard.html" with card=cards.csv only %}{% endblock %}
 {% block content %}
 {% if filters.job %}<div class="row"><a href="/batch/?job={{ filters.job|urlencode }}">Back to batch monitor</a><a href="/queue/">Show all cases</a></div>{% endif %}
 <article><h2>Review summary &middot; All cases</h2>
@@ -31,7 +31,7 @@
 <button>Filter</button><a href="/queue/">Reset</a></form>
 <form method="post" id="triage">
 <div class="row spaced"><small>Probability filters exclude manual checks</small>{% if not staff and cases %}<a href="#review-actions" id="selection" aria-live="polite">0 selected</a>{% endif %}</div>
-<div class="scroll"><table><thead><tr><th><input type="checkbox" id="all" aria-label="Select page"></th><th>Case</th><th>Source</th><th>Risk</th><th>Score</th><th>Route</th><th>State</th><th>Assignee</th><th>Updated</th></tr></thead>
+<div class="scroll"><table><thead><tr><th><input type="checkbox" id="all" aria-label="Select page"></th><th>Case</th><th>Source</th><th>Risk {% include "includes/hovercard.html" with card=cards.risk only %}</th><th>Score {% include "includes/hovercard.html" with card=cards.score only %}</th><th>Route {% include "includes/hovercard.html" with card=cards.route only %}</th><th>State {% include "includes/hovercard.html" with card=cards.status only %}</th><th>Assignee {% include "includes/hovercard.html" with card=cards.assignment only %}</th><th>Updated</th></tr></thead>
 <tbody>{% for case in cases %}<tr><td><input type="checkbox" name="ids" value="{{ case.id }}" aria-label="Select {{ case.id }}"></td><td><a href="/queue/{{ case.id }}/{% if query or offset %}?{{ query }}&amp;offset={{ offset }}{% endif %}">#{{ case.id }}</a></td><td>{{ case.source }}{% if case.pos %} · {{ case.pos }}{% endif %}</td><td><span class="pill {{ case.band }}">{{ case.band }}</span></td><td>{{ case.score|floatformat:7|default:"—" }}</td><td>{{ case.route }}</td><td>{{ case.status }}</td><td>{{ case.assignee|default:"Unassigned" }}</td><td><code>{{ case.updated_when }}</code></td></tr>
 {% empty %}<tr><td colspan="9">No matching cases. <a href="/batch/">Start a batch →</a></td></tr>{% endfor %}</tbody></table></div>
 <div class="row">{% if offset %}<a href="?{{ query }}&offset={{ previous }}">← Previous</a>{% endif %}{% if more %}<a href="?{{ query }}&offset={{ more }}">Next page →</a>{% endif %}</div>

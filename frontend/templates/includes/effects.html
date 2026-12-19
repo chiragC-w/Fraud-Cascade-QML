@@ -1,5 +1,5 @@
 <section aria-label="Score explanation">
-<h3 class="spaced">Why this score?</h3>
+<h3 class="spaced">Why this score? {% include "includes/hovercard.html" with card=cards.effects only %}</h3>
 {% if effects %}
 <p>Largest changes in Stage 1 fraud probability compared with setting each input to zero. Effects can overlap.</p>
 {% if route == "quantum" or case.route == "quantum" %}<p class="note">The final quantum combination is outside this explanation.</p>{% endif %}

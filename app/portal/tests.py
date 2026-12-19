@@ -18,6 +18,12 @@ class PortalTests(SimpleTestCase):
         self.addCleanup(status.stop)
         self.addCleanup(caches["uploads"].clear)
 
+    def test_managed_help_cards(self):
+        for path, topic in [("/upload/", "preview"), ("/export/", "csv"), ("/batch/", "jobs")]:
+            response = self.client.get(path)
+            self.assertContains(response, f'aria-describedby="help-{topic}"', count=1)
+            self.assertContains(response, f'id="help-{topic}" role="tooltip"', count=1)
+
     def test_navigation(self):
         for path in ["/", "/score/", "/upload/", "/batch/", "/queue/", "/export/"]:
             response = self.client.get(path)

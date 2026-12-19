@@ -23,13 +23,13 @@
 <header><div>Risk engineering <span>/</span> <b>{% block crumb %}Overview{% endblock %}</b></div><code>{% include "includes/icon.html" with icon="lock" %} Read-only reports</code></header>
 <section>
 <div class="intro"><div><h1>{% block heading %}System overview{% endblock %}</h1><p>{% block subtitle %}Monitor inference readiness and trace the frozen decision pipeline.{% endblock %}</p></div>{% block action %}{% endblock %}</div>
-<div class="banner {% if 'SYNTHETIC' in kind or not kind %}warn{% endif %}">{% include "includes/icon.html" with icon="db" %}<b>Report provenance</b><span>{% if 'SYNTHETIC' in kind %}Demo / Synthetic Data · {% if demo %}Simulator{% else %}Frozen synthetic model{% endif %}{% elif 'ULB' in kind %}Real ULB Data · {{ kind }}{% else %}{{ kind|default:"Unavailable · Check results.json" }}{% endif %}</span><code>{{ data.split_method|default:run }}</code></div>
+<div class="banner {% if 'SYNTHETIC' in kind or not kind %}warn{% endif %}">{% include "includes/icon.html" with icon="db" %}<b>Report provenance {% include "includes/hovercard.html" with card=cards.provenance only %}</b><span>{% if 'SYNTHETIC' in kind %}Demo / Synthetic Data · {% if demo %}Simulator{% else %}Frozen synthetic model{% endif %}{% elif 'ULB' in kind %}Real ULB Data · {{ kind }}{% else %}{{ kind|default:"Unavailable · Check results.json" }}{% endif %}</span><code>{{ data.split_method|default:run }}</code></div>
 {% if 'SYNTHETIC' in kind and not demo %}
 <div class="note warn"><strong>Demo mode — synthetic data. Upload your own CSV for real scoring.</strong>
 <a href="/batch/">Upload CSV</a> &middot; Uploaded rows use the synthetic-trained model. Research use only.</div>
 {% elif demo %}<div class="note warn">Synthetic simulator &middot; Uploaded transactions receive illustrative scores. Run setup to enable trained scoring.</div>{% endif %}
-<div class="row provenance"><span>{% if practice %}Practice workspace · {% endif %}Reports · {{ run }} · {% if demo %}Frozen hashes unchecked{% else %}SHA-256 {% if integrity == "Verified" %}Verified{% else %}unverified{% endif %}{% endif %}</span>
-<b>{% if staff %}Staff mode · Automation paused for new submissions{% elif not online %}Automation offline · Use manual checks{% elif integrity != 'Verified' %}Automation unavailable{% elif demo %}Synthetic simulator · No ML or quantum computation{% else %}Frozen scoring ready{% endif %}</b>
+<div class="row provenance"><span>{% if practice %}Practice workspace · {% endif %}Reports · {{ run }} · {% if demo %}Frozen hashes unchecked{% else %}SHA-256 {% if integrity == "Verified" %}Verified{% else %}unverified{% endif %}{% endif %} {% include "includes/hovercard.html" with card=cards.verified only %}</span>
+<b>{% if staff %}Staff mode · Automation paused for new submissions{% elif not online %}Automation offline · Use manual checks{% elif integrity != 'Verified' %}Automation unavailable{% elif demo %}Synthetic simulator · No ML or quantum computation{% else %}Frozen scoring ready{% endif %} {% include "includes/hovercard.html" with card=cards.staff only %}</b>
 <a href="/bank/">Manual verification →</a></div>
 {% if not online or integrity != "Verified" %}
 <div class="note warn" role="status" id="service-issue">

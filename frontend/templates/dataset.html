@@ -2,7 +2,7 @@
 {% block title %}ULB assessment{% endblock %}{% block crumb %}ULB assessment{% endblock %}
 {% block heading %}ULB dataset assessment{% endblock %}{% block subtitle %}Validate the registered local file, inspect its distribution and compare saved evaluation evidence.{% endblock %}
 {% block content %}
-<article><div class="row"><h2>Readiness</h2><span class="pill">Python {{ doctor.python }}</span></div>
+<article><div class="row"><h2>Readiness {% include "includes/hovercard.html" with card=cards.scan only %}</h2><span class="pill">Python {{ doctor.python }}</span></div>
 <dl><dt>Desktop dependencies</dt><dd>{% if doctor.env %}Environment active{% else %}Run desktop doctor{% endif %}</dd>
 <dt>Inference environment</dt><dd>{% if doctor.inference %}Present{% else %}Install requirements.lock for ULB{% endif %}</dd>
 <dt>Service credential</dt><dd>{% if doctor.key %}Configured{% else %}Use desktop start{% endif %}</dd>
@@ -28,7 +28,7 @@
 {% if info.blocker %}<p class="note warn">{{ info.blocker }}</p>{% endif %}
 {% if info.assessment %}<p>Frozen ULB evidence verified during scan · {{ info.assessment.routed }} of {{ info.assessment.rows }} test rows entered the quantum band.</p>
 <code class="hash">{{ info.assessment.version }}</code>
-<div class="scroll"><table><tr><th>Model</th><th>AP</th><th>Recall</th><th>Precision</th><th>False alarm rate</th><th>Cost</th></tr>
+<div class="scroll"><table><tr><th>Model</th><th>AP {% include "includes/hovercard.html" with card=cards.ap only %}</th><th>Recall {% include "includes/hovercard.html" with card=cards.recall only %}</th><th>Precision {% include "includes/hovercard.html" with card=cards.precision only %}</th><th>False alarm rate {% include "includes/hovercard.html" with card=cards.fpr only %}</th><th>Cost {% include "includes/hovercard.html" with card=cards.cost only %}</th></tr>
 {% for row in info.assessment.metrics %}<tr><td>{{ row.0 }}</td>{% for n in row|slice:"1:" %}<td>{{ n|floatformat:6 }}</td>{% endfor %}</tr>{% endfor %}</table></div>{% endif %}
 {% if 'ULB' in kind %}<p>Frozen test metrics and operating points are separate from exploratory slice scoring. No holdout evaluation will run.</p>
 <div class="badges"><a href="/benchmarks/">View PR, precision, recall, false alarms and cost →</a></div>
