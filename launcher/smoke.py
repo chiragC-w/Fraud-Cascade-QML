@@ -84,10 +84,21 @@ def exercise(url: str, simulator: bool) -> None:
         case and 'data-score="' in result and 'data-cut="' in result,
         "Missing score or threshold",
     )
-    require("All 30 local effects" in result, "Missing feature explanation")
+    require(
+        "Why this score?" in result and "Largest changes in Stage 1" in result,
+        "Missing score explanation summary",
+    )
     reviewed = submit(
         case[1],
         {"actor": "smoke", "action": "escalated", "note": "Synthetic workflow check"},
+    )
+    require(
+        "All 30 local effects" in reviewed
+        and all(
+            f"<code>{name}</code>" in reviewed
+            for name in ["Time", "Amount", *(f"V{i}" for i in range(1, 29))]
+        ),
+        "Missing case feature effects",
     )
     require(
         "Saved to analyst queue" in reviewed
