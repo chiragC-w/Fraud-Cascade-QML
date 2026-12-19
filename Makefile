@@ -28,6 +28,16 @@ test-frontend:
 test-portal:
 	$(PYTHON) -m django test app.portal.tests --settings=app.portal.settings
 test-all: test test-frontend test-portal
+# Install Ruff for lint and ci. Run security separately with Bandit and audit tools.
+.PHONY: lint security ci
+lint:
+	$(PYTHON) -m ruff check --isolated --select E9,F63,F7,F82 .
+	$(PYTHON) -m ruff check --isolated launcher/stack.py tests/test_portability.py
+	$(PYTHON) -m ruff format --isolated --check launcher/stack.py tests/test_portability.py
+security:
+	$(PYTHON) -m bandit --ini .bandit -r . -ll
+	$(PYTHON) launcher/dependencies.py audit
+ci: test-all lint
 setup:
 ifeq ($(OS),Windows_NT)
 	powershell.exe -NoProfile -File ./setup.ps1 -SetupOnly
@@ -42,7 +52,7 @@ smoke:
 integrity:
 	$(PYTHON) -m launcher.integrity --all $(BASELINE)
 serve:
-	$(PYTHON) -m uvicorn src.serve.api:app --host 0.0.0.0 --port 8000
+	$(PYTHON) -m uvicorn src.serve.api:app --host 127.0.0.1 --no-proxy-headers --port 8000
 demo:
 	$(PYTHON) -m streamlit run app/streamlit_demo.py
 all: data

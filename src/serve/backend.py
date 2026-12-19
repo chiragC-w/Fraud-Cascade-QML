@@ -11,11 +11,11 @@ import threading
 import uuid
 
 from fastapi import FastAPI, Depends, Header, HTTPException, Query, Request
-from src.serve.runtime import configured_runs, initialize, install, report
+from src.serve.runtime import LIMITED_READS, configured_runs, initialize, install, report
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from src.local_config import load_env
+from src.local_config import require_single_worker, load_env
 
 load_env()
 
@@ -31,6 +31,7 @@ from src.serve.explanations import attribution
 def create_app():
     @asynccontextmanager
     async def lifespan(app):
+        require_single_worker()
         keys = json.loads(os.environ.get('CODERED_API_KEYS','{}'))
         if not isinstance(keys,dict) or not keys or any(not isinstance(k,str) or not k or not isinstance(v,str) or len(v)<32 for k,v in keys.items()) or len(set(keys.values()))!=len(keys):
             raise RuntimeError('CODERED_API_KEYS must map distinct principals to distinct secrets of at least 32 characters')
@@ -84,13 +85,21 @@ def create_app():
             yield registry
 
     def authenticated(request: Request, x_api_key: str | None = Header(default=None)):
-        keys = request.app.state.keys
-        if x_api_key:
-            for owner, key in keys.items():
-                if secrets.compare_digest(x_api_key.encode(),key.encode()):
-                    return owner
-        request.app.state.store.event('', 'auth_rejected')
-        raise HTTPException(401,'Invalid or missing API key')
+        state = request.app.state
+        principal = None
+        provided = (x_api_key or "").encode()
+        for owner, key in state.keys.items():
+            if secrets.compare_digest(provided, key.encode()):
+                principal = owner
+        if principal is None:
+            if state.quota.audit_failure(request.scope):
+                state.store.event('', 'auth_rejected')
+            raise HTTPException(401, 'Invalid or missing API key')
+        if request.method == "GET" and request.scope["route"].path in LIMITED_READS:
+            retry = state.quota.retry(request.scope, x_api_key)
+            if retry:
+                raise HTTPException(429, "Too many requests", headers={"Retry-After": str(retry)})
+        return principal
 
     def model_for(registry, name):
         try:
@@ -182,18 +191,25 @@ def create_app():
                     stream.write(chunk)
             result = await run_in_threadpool(ingest,path,request.app.state.store,owner,data_type,identity,digest.hexdigest())
         except HTTPException:
-            path.unlink(missing_ok=True)
             request.app.state.store.event(owner,'upload_rejected')
             raise
         except (ValueError,csv.Error) as exc:
-            path.unlink(missing_ok=True)
             request.app.state.store.event(owner,'upload_rejected')
             detail = 'Invalid CSV encoding or format' if isinstance(exc, (UnicodeError, csv.Error)) else str(exc)
             raise HTTPException(422, detail) from None
-        except BaseException:
+        finally:
             path.unlink(missing_ok=True)
-            raise
         return result
+
+    @app.delete('/datasets/{dataset_id}')
+    def delete_dataset(dataset_id: str, request: Request, owner=Depends(authenticated)):
+        try:
+            request.app.state.store.delete_dataset(owner, dataset_id)
+        except KeyError:
+            raise HTTPException(404, 'Dataset not found') from None
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
+        return {"deleted": True}
 
     @app.get('/datasets/{dataset_id}')
     def dataset(dataset_id: str, request: Request, owner=Depends(authenticated)):
@@ -226,6 +242,8 @@ def create_app():
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from None
         saved = store.owned("jobs", identity, owner)
+        if saved is None:
+            raise HTTPException(404, "Job no longer exists")
         return {"job_id": identity, "status": saved["status"], "model_version": saved["model_version"]}
 
     @app.get('/jobs/{job_id}')

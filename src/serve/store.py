@@ -21,6 +21,8 @@ CREATE INDEX IF NOT EXISTS review_history ON reviews(owner,transaction_id,id);
 CREATE INDEX IF NOT EXISTS transaction_dataset ON transactions(dataset_id,row_number);
 CREATE INDEX IF NOT EXISTS alert_history ON scores(owner,decision,transaction_id,created);
 CREATE INDEX IF NOT EXISTS score_job ON scores(job_id,id);
+CREATE INDEX IF NOT EXISTS audit_created ON audit_log(created);
+CREATE TABLE IF NOT EXISTS audit_cursor(id INTEGER PRIMARY KEY);
 CREATE INDEX IF NOT EXISTS audit_owner ON audit_log(owner,id);
 '''
 
@@ -76,8 +78,43 @@ class Store:
             db.close()
 
     def audit(self, db, owner, action, entity='', detail=None):
-        db.execute('INSERT INTO audit_log(owner,action,entity,detail,created) VALUES(?,?,?,?,?)',
+        # Preserve /audit?after= cursors even when retention empties the log.
+        db.execute("""INSERT INTO audit_log(id,owner,action,entity,detail,created)
+                      VALUES(max(coalesce((SELECT max(id) FROM audit_log),0),
+                                 coalesce((SELECT max(id) FROM audit_cursor),0))+1,?,?,?,?,?)""",
                    (owner,action,entity,json.dumps(detail or {}),time.time()))
+
+    def prune_audit(self, cutoff):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("INSERT OR IGNORE INTO audit_cursor SELECT id FROM audit_log ORDER BY id DESC LIMIT 1")
+            db.execute("DELETE FROM audit_cursor WHERE id < (SELECT max(id) FROM audit_cursor)")
+            db.execute("DELETE FROM audit_log WHERE created < ?", (cutoff,))
+
+    def delete_dataset(self, owner, dataset):
+        params = (owner, dataset)
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute("SELECT 1 FROM datasets WHERE owner=? AND id=?", params).fetchone():
+                raise KeyError
+            if db.execute(
+                "SELECT 1 FROM jobs WHERE owner=? AND dataset_id=? AND status IN ('queued','running')",
+                params,
+            ).fetchone():
+                raise ValueError("Cannot delete a dataset with queued or running jobs")
+            db.execute("""DELETE FROM scores WHERE owner=? AND transaction_id IN
+                          (SELECT id FROM transactions WHERE owner=? AND dataset_id=?)""",
+                       (owner, *params))
+            db.execute("""DELETE FROM reviews WHERE owner=? AND transaction_id IN
+                          (SELECT id FROM transactions WHERE owner=? AND dataset_id=?)""",
+                       (owner, *params))
+            db.execute("DELETE FROM transactions WHERE owner=? AND dataset_id=?", params)
+            db.execute("""DELETE FROM batch_keys WHERE owner=? AND job_id IN
+                          (SELECT id FROM jobs WHERE owner=? AND dataset_id=?)""",
+                       (owner, *params))
+            db.execute("DELETE FROM jobs WHERE owner=? AND dataset_id=?", params)
+            db.execute("DELETE FROM datasets WHERE owner=? AND id=?", params)
+            self.audit(db, owner, "dataset_deleted", dataset)
 
     def event(self, owner, action, entity='', detail=None):
         with self.connect() as db:

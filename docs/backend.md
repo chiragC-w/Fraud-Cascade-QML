@@ -20,7 +20,10 @@ printf 'X-API-Key: %s\n' "$CODERED_ADMIN_KEY" | curl -i -X POST -H @- -H 'X-Requ
 
 * Public `GET /healthz` returns 200 while the server can respond. The original `/health` response remains unchanged. Public `GET /readyz` returns 200 with status `ready` or 503 without internal details. The historical API checks model availability, worker liveness, upload storage and an existing writable SQLite database, including required tables. Studio checks its selected model or runs in explicit simulator mode. Its optional SQLite explanation cache does not gate readiness.
 * Every response includes `X-Request-ID`. Supply 1 to 96 ASCII letters, digits or characters from `_.:-`, or let the server generate an ID. Use opaque IDs without secrets. Django forwards the ID to Studio. JSON access events cover successful and failed requests. See the [operator runbook](ops.md) for log collection and rotation. Error events include the ID, method, route template and status or exception class. Background worker failures include the job ID where available. The application omits payloads, keys and raw exception messages from these events.
-* `CODERED_RATE_LIMIT` defaults to `60/minute`. A positive integer means requests per minute. Suffixes `/second`, `/minute` and `/hour` are supported. Each process shares one sliding window across POST requests to `/score`, `/score/batch`, `/explain`, `/datasets` and `/reload` where available. Authenticated keys have independent quotas. Missing or invalid keys share a client-address bucket. HTTP 429 includes `Retry-After` in seconds. Portal batches wait and retry the affected row up to three times. Historical batch rows run internally. Multiple workers or replicas need a shared external limit for a deployment-wide quota.
+* `CODERED_RATE_LIMIT` defaults to `60/minute`. A positive integer means requests per minute. Suffixes `/second`, `/minute` and `/hour` are supported. Each process shares one sliding window across POST requests to `/score`, `/score/batch`, `/explain`, `/datasets` and `/reload` where available. The same quota covers authenticated GET requests to `/audit`, `/jobs/{job_id}/scores`, `/datasets/{dataset_id}` and `/transactions/{transaction_id}/explanation`. Health and readiness probes remain unrestricted. Authenticated keys have independent quotas. Missing or invalid keys share a client-address bucket. HTTP 429 includes `Retry-After` in seconds. Portal batches wait and retry the affected row up to three times. Historical batch rows run internally. Multiple workers or replicas need a shared external limit for a deployment-wide quota.
+* Historical API authentication failures write at most `CODERED_AUTH_AUDIT_LIMIT` events per client per rate-limit window (default 3, range 1 through 999). Further failures return 401 without writing, or 429 on throttled POST routes. Each in-memory client map keeps up to 1,024 addresses and evicts the least recently used.
+* Anonymous buckets use the socket peer. To use `CODERED_TRUSTED_PROXIES`, list exact proxy IPs separated by commas, start Uvicorn with `--no-proxy-headers` to preserve the socket peer and have the gateway overwrite incoming `X-Forwarded-For`. Only trusted peers can supply a chain. The first valid untrusted IP from the left wins. Headers over 1,024 characters are ignored.
+* The historical worker prunes only audit events at startup and about hourly. `CODERED_AUDIT_RETENTION_DAYS` defaults to 30. Invalid or non-positive values disable pruning. Archive events separately if longer retention is required.
 * Set a dedicated `CODERED_ADMIN_KEY` of at least 32 characters on the API process. Send it as `X-API-Key` to `POST /reload` with no body. Without this setting, Studio accepts its existing Studio key and the historical backend accepts its sole configured key. With multiple historical principals, reload stays disabled until a separate admin key is set. Compose generates its private Studio key in the credentials volume. Keep secrets outside images and URLs.
 * Configured runs must resolve below `runs/` and contain `complete.json`. An explicit run root selects the default. Studio serves one selected run. The historical service preloads all aliases and reports unready for an empty registry. Startup and reload verify model hashes. Probes check file identity, size and modification time to avoid rehashing large models on every poll.
 * Reload refreshes the running process's configured models. It never accepts paths from the request. Apply changed environment or volume settings by restarting or recreating the service. A successful swap returns 200. Concurrent reload returns 409. A failed load returns 503 and keeps the previous registry. Existing requests and active jobs finish against their original registry. Allow enough memory for both generations during reload. For multiple server processes, refresh each one.
@@ -34,12 +37,12 @@ Example PowerShell session (generates a temporary key without printing it):
 ```powershell
 $env:CODERED_API_KEYS = python -c "import json,secrets; print(json.dumps({'analyst':secrets.token_urlsafe(32)}))"
 $env:CODERED_MODEL_RUNS = '{"default":"ulb-20261212-resumable/stratified","temporal":"ulb-20261212-resumable/time_ordered"}'
-.venv\Scripts\python.exe -m uvicorn src.serve.api:app --host 127.0.0.1 --port 8000 --no-access-log
+.venv\Scripts\python.exe -m uvicorn src.serve.api:app --host 127.0.0.1 --port 8000 --no-proxy-headers --no-access-log
 ```
 
 Requests carry `X-API-Key`. `/health` is public and returns only liveness. Data endpoints require authentication and enforce principal ownership. Do not put keys in URLs. Operator-selected `CODERED_MODEL_RUNS` aliases resolve only inside `runs/`; HTTP clients cannot submit arbitrary model paths. The older chosen-run CLI's `CODERED_RUN_ROOT` supplies the `default` model when no registry map is set.
 
-`CODERED_STORAGE` selects a state directory, default `codered/service-data/` (gitignored). Alternate locations must be outside the source tree. Uploaded raw CSVs use generated filenames in `uploads/`; state is `backend.sqlite3`. No request writes to a frozen run. Raw data, runtime database, and local `.env` files are ignored by Git.
+`CODERED_STORAGE` selects a state directory, default `codered/service-data/` (gitignored). Alternate locations must be outside the source tree. Raw CSVs are staged in `uploads/` and removed after successful ingestion or rejection. Normalized state is `backend.sqlite3`. No request writes to a frozen run. Raw data, runtime database, and local `.env` files are ignored by Git.
 
 ## Endpoints
 
@@ -53,6 +56,7 @@ Requests carry `X-API-Key`. `/health` is public and returns only liveness. Data 
 | GET `/jobs/{id}` | Status, committed progress and failure summary |
 | GET `/jobs/{id}/scores?offset=0&limit=100` | Owner's paginated results; maximum 1000 per page |
 | POST `/transactions/{id}/reviews` | Append `verdict` (`fraud`, `legitimate`, `uncertain`) and optional note |
+| DELETE `/datasets/{dataset_id}` | Owner only. Atomically removes transactions, scores, reviews, jobs and retry keys, records `dataset_deleted` and returns `{"deleted": true}`. Queued or running jobs return 409. Missing or other-owner datasets return 404. |
 | GET `/audit?after=0` | Owner's audit events, at most 1000 per page |
 
 Single input: `Time`, `Amount`, `V` (28 finite numbers), optional `transaction_id` (restricted identifier). No `Class`, `label`, unknown fields, NaN, infinity, negative Time or negative Amount are accepted. The response is:
@@ -100,7 +104,7 @@ The integration verifier uses three fixed **synthetic test inputs**, compares wi
 
 ## Recorded verification results
 
-Verified on Windows/Python 3.13 using `C:\Users\chira\AppData\Local\Temp\codered-repro-clean\codered\.venv\Scripts\python.exe`:
+Verified on Windows/Python 3.13 using `.venv\Scripts\python.exe`:
 
 | Command/check | Result |
 |---|---|

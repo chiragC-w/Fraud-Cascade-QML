@@ -1,13 +1,25 @@
 import os
 import sys
+from ipaddress import ip_address
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
 ROOT = BASE.parent
 sys.path.insert(0, str(ROOT))
-from src.local_config import ensure_credentials, load_env, selected_run, workspace_db
+from src.local_config import (
+    enabled,
+    ensure_credentials,
+    load_env,
+    require_single_worker,
+    selected_run,
+    workspace_db,
+)
+from src.observability import portal_log
 
 load_env()
+require_single_worker()
+if enabled("CODERED_REQUIRE_SECRETS") and not os.getenv("DJANGO_SECRET_KEY", "").strip():
+    raise RuntimeError("Set DJANGO_SECRET_KEY explicitly when CODERED_REQUIRE_SECRETS is enabled")
 RUN = selected_run()
 REPORTS = (RUN or ROOT) / "reports"
 if "DJANGO_SECRET_KEY" not in os.environ:
@@ -21,6 +33,22 @@ ALLOWED_HOSTS = [
     for host in os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
     if host.strip()
 ]
+
+
+def loopback(host):
+    if host.lower() in {"localhost", "[::1]", "::1"}:
+        return True
+    try:
+        return ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+if not enabled("CODERED_ALLOW_REMOTE_PORTAL") and not all(map(loopback, ALLOWED_HOSTS)):
+    portal_log.warning(
+        "The portal has no login. Remote hosts require an authenticating reverse proxy. "
+        "Staff mode only changes session settings."
+    )
 # Only enable behind a proxy that overwrites this header on every request.
 if os.getenv("DJANGO_TRUST_PROXY_HTTPS") == "1":
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")

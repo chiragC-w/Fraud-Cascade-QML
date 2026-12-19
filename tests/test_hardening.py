@@ -1,6 +1,7 @@
 """Probe, reload and abuse-control contracts with disposable runs and SQLite."""
 
 import json
+import runpy
 import sqlite3
 from unittest.mock import Mock
 
@@ -10,7 +11,7 @@ from fastapi.testclient import TestClient
 import studio_api
 from src.serve import backend
 from src.serve.registry import FrozenModel
-from test_backend import FakeRegistry
+from test_backend import FakeRegistry, csv_bytes
 from desk import datasets, jobs
 from desk.store import Store
 from src.service_errors import RateLimited
@@ -245,3 +246,152 @@ def test_explain_consumes_shared_studio_quota(monkeypatch, tmp_path):
         assert response.headers["X-Request-ID"] == "limit-test"
         blocked.assert_not_called()
         assert client.get("/healthz").status_code == 200
+
+
+def test_failed_auth_writes_are_bounded(service, monkeypatch):
+    monkeypatch.setenv("CODERED_AUTH_AUDIT_LIMIT", "2")
+    with TestClient(service) as client:
+        for i in range(20):
+            assert client.get("/audit", headers={"X-API-Key": str(i)}).status_code == 401
+        with service.state.store.connect() as db:
+            assert db.execute(
+                "SELECT count(*) FROM audit_log WHERE action='auth_rejected'"
+            ).fetchone()[0] == 2
+        assert client.get("/audit", headers={"X-API-Key": KEY}).status_code == 200
+
+
+@pytest.mark.parametrize("path", [
+    "/audit", "/datasets/x", "/jobs/x/scores", "/transactions/x/explanation",
+])
+def test_limited_reads(service, path):
+    with TestClient(service) as client:
+        for _ in range(3):
+            assert client.get("/audit", headers={"X-API-Key": KEY}).status_code == 200
+        response = client.get(path, headers={"X-API-Key": KEY})
+        assert response.status_code == 429 and int(response.headers["retry-after"]) > 0
+        assert client.get("/audit", headers={"X-API-Key": "b" * 40}).status_code == 200
+        for probe in ("/health", "/healthz", "/readyz"):
+            assert client.get(probe, headers={"X-API-Key": KEY}).status_code == 200
+
+
+def test_audit_retention(service, monkeypatch, tmp_path):
+    monkeypatch.setenv("CODERED_AUDIT_RETENTION_DAYS", "1")
+    store = backend.Store(tmp_path / "service-data/backend.sqlite3")
+    store.event("a", "old")
+    with store.connect() as db:
+        db.execute("UPDATE audit_log SET created=0")
+    store.event("a", "recent")
+    with TestClient(service):
+        with store.connect() as db:
+            assert [r[0] for r in db.execute("SELECT action FROM audit_log")] == ["recent"]
+        store.prune_audit(float("inf"))
+        store.event("a", "next")
+        with store.connect() as db:
+            assert db.execute("SELECT id FROM audit_log").fetchone()[0] == 3
+
+
+def test_dataset_lifecycle(service):
+    with TestClient(service) as client:
+        service.state.worker.close()
+        client.headers["X-API-Key"] = KEY
+        response = client.post(
+            "/datasets?data_type=synthetic",
+            content=csv_bytes([[0] * 31]),
+            headers={"Content-Type": "text/csv"},
+        )
+        assert response.status_code == 201
+        assert not list((service.state.storage / "uploads").glob("*.csv"))
+        dataset = response.json()["dataset_id"]
+        path = "/datasets/" + dataset
+        store = service.state.store
+        job = store.enqueue("a", dataset, "default", "fixture-model-version", key="one")
+        assert client.delete(path).status_code == 409
+        claimed = store.claim()
+        assert client.delete(path).status_code == 409
+        backend.Worker(store, service.state.models).process(claimed)
+        row = client.get(f"/jobs/{job}/scores").json()["scores"][0]["transaction_id"]
+        assert client.post(
+            f"/transactions/{row}/reviews", json={"verdict": "fraud"}
+        ).status_code == 201
+        assert client.delete(path, headers={"X-API-Key": "b" * 40}).status_code == 404
+        assert client.delete(path).json() == {"deleted": True}
+        with store.connect() as db:
+            for table in ("scores", "reviews", "transactions", "batch_keys", "jobs", "datasets"):
+                assert not db.execute(f"SELECT 1 FROM {table}").fetchone()  # nosec B608
+            assert db.execute(
+                "SELECT entity FROM audit_log WHERE owner='a' AND action='dataset_deleted'"
+            ).fetchone()[0] == dataset
+
+
+@pytest.mark.parametrize("variable", ["WEB_CONCURRENCY", "UVICORN_WORKERS"])
+def test_single_worker_guard(service, monkeypatch, variable):
+    monkeypatch.setenv(variable, "2")
+    monkeypatch.delenv("CODERED_ALLOW_MULTI_WORKER", raising=False)
+    with pytest.raises(RuntimeError, match=variable), TestClient(service):
+        pass
+    monkeypatch.setenv("CODERED_ALLOW_MULTI_WORKER", "YES")
+    with TestClient(service):
+        pass
+
+
+def test_proxy_client_identity(monkeypatch):
+    from src.serve.runtime import Quota
+
+    scope = {
+        "client": ("127.0.0.1", 8000),
+        "headers": [(b"x-forwarded-for", b"invalid, ::1, 192.0.2.1, 192.0.2.2")],
+    }
+    monkeypatch.setenv("CODERED_TRUSTED_PROXIES", "")
+    assert Quota().client(scope) == "127.0.0.1"
+    monkeypatch.setenv("CODERED_TRUSTED_PROXIES", "::1, 127.0.0.1")
+    quota = Quota()
+    assert quota.client(scope) == "192.0.2.1"
+    assert quota.client(dict(scope, client=("192.0.2.3", 80))) == "192.0.2.3"
+    scope["headers"] = [(b"x-forwarded-for", b"192.0.2.1," * 200)]
+    assert quota.client(scope) == "127.0.0.1"
+
+
+def test_portal_requires_explicit_secret(monkeypatch):
+    monkeypatch.setattr("src.local_config.load_env", lambda: None)
+    monkeypatch.setenv("CODERED_REQUIRE_SECRETS", "yes")
+    monkeypatch.delenv("DJANGO_SECRET_KEY", raising=False)
+    with pytest.raises(RuntimeError, match="DJANGO_SECRET_KEY"):
+        runpy.run_module("frontend.settings")
+
+
+def test_remote_portal_warning(monkeypatch, caplog):
+    monkeypatch.setattr("src.local_config.load_env", lambda: None)
+    monkeypatch.setenv("DJANGO_SECRET_KEY", KEY)
+    monkeypatch.setenv("DESK_DEMO", "1")
+    monkeypatch.delenv("CODERED_ALLOW_REMOTE_PORTAL", raising=False)
+    monkeypatch.setenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.2,::1,[::1]")
+    runpy.run_module("frontend.settings")
+    assert "authenticating reverse proxy" not in caplog.text
+    monkeypatch.setenv("DJANGO_ALLOWED_HOSTS", "localhost,127.example.org")
+    runpy.run_module("frontend.settings")
+    assert "authenticating reverse proxy" in caplog.text
+    assert KEY not in caplog.text
+    caplog.clear()
+    monkeypatch.setenv("CODERED_ALLOW_REMOTE_PORTAL", "true")
+    runpy.run_module("frontend.settings")
+    assert "authenticating reverse proxy" not in caplog.text
+
+
+def test_failure_tracking_expires_and_evicts(monkeypatch):
+    from src.serve.runtime import Quota
+
+    monkeypatch.setenv("CODERED_RATE_LIMIT", "60/minute")
+    monkeypatch.setenv("CODERED_AUTH_AUDIT_LIMIT", "1")
+    monkeypatch.setenv("CODERED_TRUSTED_PROXIES", "")
+    quota = Quota()
+    clock = Mock(return_value=100)
+    monkeypatch.setattr("src.serve.runtime.time.monotonic", clock)
+    scope = {"client": ("first", 1)}
+    assert quota.audit_failure(scope)
+    assert not quota.audit_failure(scope)
+    clock.return_value = 160
+    assert quota.audit_failure(scope)
+    for i in range(1024):
+        quota.audit_failure({"client": (str(i), 1)})
+    assert len(quota.failures) == 1024
+    assert "first" not in quota.failures

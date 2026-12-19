@@ -8,6 +8,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 KEYS = {
+    "CODERED_REQUIRE_SECRETS",
+    "CODERED_ALLOW_REMOTE_PORTAL",
+    "CODERED_ALLOW_MULTI_WORKER",
+    "CODERED_TRUSTED_PROXIES",
+    "CODERED_AUTH_AUDIT_LIMIT",
+    "CODERED_AUDIT_RETENTION_DAYS",
     "CODERED_ADMIN_KEY",
     "CODERED_RATE_LIMIT",
     "CODERED_API_URL",
@@ -28,6 +34,26 @@ KEYS = {
 
 
 CREDENTIALS = Path("service-data/desktop/.credentials.env")
+
+
+def enabled(name, env=None):
+    env = os.environ if env is None else env
+    return env.get(name, "").strip().lower() in {"1", "true", "yes"}
+
+
+def require_single_worker():
+    if enabled("CODERED_ALLOW_MULTI_WORKER"):
+        return
+    for name in ("WEB_CONCURRENCY", "UVICORN_WORKERS"):
+        try:
+            workers = int(os.getenv(name, "1"))
+        except ValueError:
+            continue
+        if workers > 1:
+            raise RuntimeError(
+                f"Set {name}=1. The in-memory rate limiter, single scoring worker "
+                "and preview cache require one process."
+            )
 
 
 def workspace_db(root=ROOT):
@@ -108,6 +134,8 @@ def load_env(root=ROOT, env=None):
     if private.exists():
         _, values = _credentials(private)
         for name, value in values.items():
+            if name == "DJANGO_SECRET_KEY" and enabled("CODERED_REQUIRE_SECRETS", env):
+                continue
             env.setdefault(name, value)
     env.setdefault("CODERED_API_URL", "http://127.0.0.1:8000")
     if "CODERED_UI_PRINCIPAL" not in env:

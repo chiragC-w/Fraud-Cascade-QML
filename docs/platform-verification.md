@@ -20,7 +20,7 @@ Recent regression coverage includes the following checks.
 
 ## Platform checks, 18 December 2026
 
-The following checks predate the workspace changes. The [v0.1.0 tag workflow](https://github.com/chiragC-w/Fraud-Cascade-QML/actions/runs/50496387546) subsequently passed on Windows, Ubuntu and macOS, including Docker and security checks. That workflow covered the tagged release. The workspace changes above were verified locally on Windows.
+The following checks predate the workspace changes. The [v0.1.0 tag workflow](https://github.com/chiragC-w/credit-codered/actions/runs/50496387546) subsequently passed on Windows, Ubuntu and macOS, including Docker and security checks. That workflow covered the tagged release. The workspace changes above were verified locally on Windows.
 
 Commands used the project virtual environment. Windows used Python 3.13.17. The Linux check used Python 3.13 in a disposable Debian container with networking disabled, a source archive without local credentials or runs, and the frozen image's installed packages.
 

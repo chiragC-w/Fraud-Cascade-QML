@@ -44,7 +44,7 @@ if __name__ == "__main__":
         print(sock.getsockname()[1], flush=True)
         server = uvicorn.Server(
             uvicorn.Config(
-                "studio_api:app", access_log=False, log_level="warning", ws="none"
+                "studio_api:app", access_log=False, proxy_headers=False, log_level="warning", ws="none"
             )
         )
         threading.Thread(target=watch, args=(server,), daemon=True).start()

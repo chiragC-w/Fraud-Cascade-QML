@@ -4,7 +4,7 @@ Audit date: 2026-12-11. Verdict: **FAIL acceptance; research prototype with synt
 
 ## Scope and preservation
 
-Blueprint: `QML Fraud Detection Execution Blueprint.pdf`, all 19 pages extracted using pypdf. Numeric examples and optional HQNN/QAOA/hardware work are proposals, not mandatory achievements. Repository root is the parent `ORCA_projects`; audited committed snapshot is `58efe3e120026441c8a57077034511ee88df08ca`. A local clean clone was created with `git clone --no-hardlinks . C:\Users\chira\AppData\Local\Temp\codered-audit-clean`. Existing source edits and untracked stress-audit files in the working tree are separately qualified below. No source edits, model training, holdout reopening, or frozen experiment replacement were performed by this audit.
+Blueprint: `QML Fraud Detection Execution Blueprint.pdf`, all 19 pages extracted using pypdf. Numeric examples and optional HQNN/QAOA/hardware work are proposals, not mandatory achievements. Repository root is the parent `ORCA_projects`; audited committed snapshot is `58efe3e120026441c8a57077034511ee88df08ca`. A local clean clone was created with `git clone --no-hardlinks . <temp>\codered-audit-clean`. Existing source edits and untracked stress-audit files in the working tree are separately qualified below. No source edits, model training, holdout reopening, or frozen experiment replacement were performed by this audit.
 
 Status vocabulary: implemented means code or saved evidence exists (not a production certification); missing means required evidence/functionality absent; broken means a contract or acceptance gate is violated. Compound rows list their incomplete parts explicitly.
 
@@ -105,7 +105,7 @@ Performance table sources: results.json (metrics, counts, seeds, timing, reliabi
 
 ## Executed clean-clone checks
 
-Working directory: `C:\Users\chira\AppData\Local\Temp\codered-audit-clean\codered` (fresh local clone of committed HEAD; no local edits copied).
+Working directory: `<temp>\codered-audit-clean\codered` (fresh local clone of committed HEAD; no local edits copied).
 
 | Command | Actual output / result |
 |---|---|

@@ -11,6 +11,7 @@ import time
 from collections import OrderedDict, deque
 from contextlib import contextmanager
 from contextvars import ContextVar
+from ipaddress import ip_address
 
 from fastapi import Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -21,6 +22,12 @@ from src.observability import access, api_log, emit, request_id, safe_id
 
 current = ContextVar("request_context", default=None)
 LIMITED = {"/score", "/score/batch", "/explain", "/datasets", "/reload"}
+LIMITED_READS = {
+    "/audit",
+    "/jobs/{job_id}/scores",
+    "/datasets/{dataset_id}",
+    "/transactions/{transaction_id}/explanation",
+}
 
 
 def endpoint(scope):
@@ -58,32 +65,74 @@ class Quota:
         self.window = {"second": 1, "minute": 60, "hour": 3600}[match[2] or "minute"]
         self.users = {}
         self.clients = OrderedDict()
+        self.failures = OrderedDict()
         self.lock = threading.Lock()
+        raw_limit = os.getenv("CODERED_AUTH_AUDIT_LIMIT", "3")
+        if not re.fullmatch(r"[1-9][0-9]{0,2}", raw_limit):
+            raise RuntimeError("Set CODERED_AUTH_AUDIT_LIMIT to an integer from 1 to 999")
+        self.audit_limit = int(raw_limit)
+        try:
+            self.proxies = {
+                ip_address(item.strip())
+                for item in os.getenv("CODERED_TRUSTED_PROXIES", "").split(",")
+                if item.strip()
+            }
+        except ValueError:
+            raise RuntimeError("CODERED_TRUSTED_PROXIES requires IP addresses") from None
+
+    def client(self, scope):
+        peer = (scope.get("client") or ("local",))[0]
+        if not self.proxies:
+            return peer
+        try:
+            if ip_address(peer) not in self.proxies:
+                return peer
+        except ValueError:
+            return peer
+        chain = Headers(scope=scope).get("x-forwarded-for", "")
+        if len(chain) <= 1024:
+            for item in chain.split(","):
+                try:
+                    hop = ip_address(item.strip())
+                except ValueError:
+                    continue
+                if hop not in self.proxies and "%" not in item:
+                    return str(hop)
+        return peer
+
+    @staticmethod
+    def bucket(mapping, client):
+        bucket = mapping.setdefault(client, deque())
+        mapping.move_to_end(client)
+        if len(mapping) > 1024:
+            mapping.popitem(last=False)
+        return bucket
+
+    def audit_failure(self, scope):
+        return not self._retry(self.failures, self.client(scope), self.audit_limit)
 
     def retry(self, scope, key):
         state = scope["app"].state
-        keys = [*state.keys.values(), state.admin]
-        identity = next(
-            (
-                i
-                for i, secret in enumerate(keys)
-                if secret and secrets.compare_digest(key.encode(), secret.encode())
-            ),
-            None,
-        )
+        identity = None
+        provided = key.encode()
+        for i, secret in enumerate([*state.keys.values(), state.admin]):
+            if secret and secrets.compare_digest(provided, secret.encode()):
+                if identity is None:
+                    identity = i
+        if identity is None:
+            return self._retry(self.clients, self.client(scope), self.count)
+        return self._retry(self.users, identity, self.count)
+
+    def _retry(self, mapping, identity, limit):
         with self.lock:
             now = time.monotonic()
-            if identity is None:
-                client = (scope.get("client") or ("local",))[0]
-                bucket = self.clients.setdefault(client, deque())
-                self.clients.move_to_end(client)
-                if len(self.clients) > 1024:
-                    self.clients.popitem(last=False)
+            if mapping is self.users:
+                bucket = mapping.setdefault(identity, deque())
             else:
-                bucket = self.users.setdefault(identity, deque())
+                bucket = self.bucket(mapping, identity)
             while bucket and bucket[0] <= now - self.window:
                 bucket.popleft()
-            if len(bucket) >= self.count:
+            if len(bucket) >= limit:
                 return max(1, math.ceil(bucket[0] + self.window - now))
             bucket.append(now)
             return 0

@@ -1,4 +1,7 @@
-"""FastAPI inference with frozen-model verification and classical fallback."""
+"""Authenticated HTTP app from backend.create_app().
+
+load_frozen and score remain legacy offline helpers for compatibility checks.
+"""
 from __future__ import annotations
 
 import json

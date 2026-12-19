@@ -35,11 +35,16 @@ def register_views(app, authenticated):
     @app.get('/jobs/{job_id}/summary')
     def summary(job_id: str, request: Request, owner=Depends(authenticated)):
         store = request.app.state.store
-        job = owned_job(store, job_id, owner)
-        dataset = store.owned('datasets', job['dataset_id'], owner)
         with store.connect() as db:
-            # One read snapshot keeps counts and histogram consistent during active jobs.
+            # Keep ownership and counts in the same snapshot during deletion or scoring.
             db.execute('BEGIN')
+            dataset = db.execute(
+                '''SELECT d.data_type,d.sha256 FROM datasets d JOIN jobs j
+                   ON j.dataset_id=d.id AND j.owner=d.owner WHERE j.id=? AND j.owner=?''',
+                (job_id, owner),
+            ).fetchone()
+            if dataset is None:
+                raise HTTPException(404, 'Job not found')
             total, alerts = db.execute("SELECT COUNT(*),COALESCE(SUM(decision='review'),0) FROM scores WHERE job_id=? AND owner=?", (job_id, owner)).fetchone()
             bins = db.execute('SELECT MIN(CAST(score*10 AS INTEGER),9) AS bin,COUNT(*) AS count FROM scores WHERE job_id=? AND owner=? GROUP BY bin', (job_id, owner)).fetchall()
         histogram = {row['bin']: row['count'] for row in bins}
@@ -141,10 +146,13 @@ def register_views(app, authenticated):
         transaction.pop('owner')
         with store.connect() as db:
             db.execute("BEGIN")
-            transaction["status"] = db.execute(
+            status = db.execute(
                 f"SELECT {CASE_STATUS} FROM transactions t WHERE t.id=? AND t.owner=?",  # Only internal SQL fragments, values bound separately.  # nosec B608
                 (transaction_id, owner),
-            ).fetchone()[0]
+            ).fetchone()
+            if status is None:
+                raise HTTPException(404, 'Transaction not found')
+            transaction["status"] = status[0]
             transaction['scores'] = [dict(row) for row in db.execute('SELECT job_id,mode,score,decision,stage_used,model_version,latency_ms,created FROM scores WHERE transaction_id=? AND owner=? ORDER BY id', (transaction_id, owner))]
             transaction['reviews'] = [dict(row) for row in db.execute('SELECT id,owner AS reviewer,verdict,note,status,created FROM reviews WHERE transaction_id=? AND owner=? ORDER BY id', (transaction_id, owner))]
         return transaction
@@ -152,11 +160,13 @@ def register_views(app, authenticated):
     @app.get('/jobs/{job_id}/export')
     def export(job_id: str, request: Request, owner=Depends(authenticated)):
         store = request.app.state.store
-        owned_job(store, job_id, owner)
         with store.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             # Take a consistent snapshot, including reviews and provenance, even mid-job.
-            job = dict(db.execute('SELECT * FROM jobs WHERE id=? AND owner=?', (job_id, owner)).fetchone())
+            saved = db.execute('SELECT * FROM jobs WHERE id=? AND owner=?', (job_id, owner)).fetchone()
+            if saved is None:
+                raise HTTPException(404, 'Job not found')
+            job = dict(saved)
             for key in ('owner', 'token', 'lease'):
                 job.pop(key)
             dataset = dict(db.execute('SELECT * FROM datasets WHERE id=? AND owner=?', (job['dataset_id'], owner)).fetchone())

@@ -6,7 +6,7 @@ Use this guide for a supervised research deployment. Scoring and reviews do not 
 
 | Component | State and checks |
 | --- | --- |
-| Historical FastAPI service, `src.serve.api:app` | `CODERED_STORAGE` defaults to `service-data/`. Protect `backend.sqlite3` and `uploads/<dataset_id>.csv` as one recovery unit. SQLite contains normalized transactions, jobs, scores, review history, retry keys and audit events. |
+| Historical FastAPI service, `src.serve.api:app` | `CODERED_STORAGE` defaults to `service-data/`. Protect `backend.sqlite3`. Uploaded CSVs are temporary staging files. SQLite contains normalized transactions, jobs, scores, review history, retry keys and audit events. |
 | Studio FastAPI, `studio_api:app` | Native Studio caches derived explanations in the current desktop database. The default Compose API uses an isolated `explanation-cache` volume. It does not create the historical database. |
 | Django studio and portal | `service-data/desktop/workspace.sqlite3` or `practice.sqlite3` under `DESK_PRACTICE=1`. Compose mounts the workspace volume here. In-memory upload previews expire on restart. |
 | Frozen models | Keep the complete `runs/` tree, external read-only run mounts, release reports, source revision, lockfile and trusted offline checksums. The frozen Compose override mounts `CODERED_RUN_PATH` at `/app/runs/selected`. |
@@ -16,11 +16,11 @@ Record the service name, release revision, model alias and manifest SHA-256, pro
 ## Production hardening checklist
 
 - [ ] Use a reviewed revision and a fresh environment installed with `python -m pip install --require-hashes -r requirements.txt`. Run `python -m pip check`. Require passing security checks. Verify frozen files against a protected release baseline **before** loading joblib objects. Never accept a model from an upload directory.
-- [ ] Set `DJANGO_DEBUG=0`, a stable random `DJANGO_SECRET_KEY` and an explicit comma-separated `DJANGO_ALLOWED_HOSTS` list, for example `review.example.org,127.0.0.1,localhost`. This sets Django's `ALLOWED_HOSTS`. Use host names without schemes, paths, ports or wildcards. Retain loopback entries for local probes. Run `python frontend/manage.py check --deploy` with the deployed settings and review every warning against the [Django deployment checklist](https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/).
-- [ ] Require an authenticated gateway with an operator access policy and MFA before the portal. Staff identifiers and API principal names do not provide browser authentication. Restrict debug, docs, health, readiness and administrative routes to appropriate networks. Never expose `/reload` publicly.
+- [ ] Set `DJANGO_DEBUG=0`, `CODERED_REQUIRE_SECRETS=1`, an explicit stable random `DJANGO_SECRET_KEY` (generated local keys are ignored in this mode) and an explicit comma-separated `DJANGO_ALLOWED_HOSTS` list, for example `review.example.org,127.0.0.1,localhost`. This sets Django's `ALLOWED_HOSTS`. Use host names without schemes, paths, ports or wildcards. Retain loopback entries for local probes. Run `python frontend/manage.py check --deploy` with the deployed settings and review every warning against the [Django deployment checklist](https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/).
+- [ ] Require an authenticated gateway with an operator access policy and MFA before the portal. Non-loopback allowed hosts produce a warning unless `CODERED_ALLOW_REMOTE_PORTAL=1` acknowledges the proxy requirement. This flag adds no authentication. Staff identifiers and API principal names do not provide browser authentication. Restrict debug, docs, health, readiness and administrative routes to appropriate networks. Never expose `/reload` publicly.
 - [ ] Keep listeners on loopback or a private container network. The supplied Compose mapping publishes only the portal on 127.0.0.1. Terminate TLS with a managed certificate at the gateway, redirect HTTP there and monitor certificate expiry. Keep certificate verification enabled for remote `CODERED_API_URL` endpoints. Plain HTTP is for loopback only.
 - [ ] At the trusted edge validate Host, preserve the approved host, remove untrusted forwarding headers and overwrite `X-Forwarded-Proto` from the actual TLS connection. Block direct access to the upstream. Only then set `DJANGO_TRUST_PROXY_HTTPS=1` for secure session and CSRF cookies and Django's HTTPS detection. Leave it unset on a local HTTP desktop. Check a real CSRF-protected submission over HTTPS. Enable HSTS at the edge after HTTPS validation.
-- [ ] Set request size, timeout and rate limits at the edge. Keep `CODERED_RATE_LIMIT` enabled. It is per process. Use one writer service per SQLite store and avoid sharing SQLite over network filesystems. Monitor worker health and disk headroom.
+- [ ] Set request size, timeout and rate limits at the edge. Keep `CODERED_RATE_LIMIT` enabled. It is per process. Set `WEB_CONCURRENCY` and `UVICORN_WORKERS` to 1. Values above 1 block startup unless `CODERED_ALLOW_MULTI_WORKER=1` explicitly bypasses the guard. Limits, job workers and preview caches remain process-local. Use one writer service per SQLite store and avoid sharing SQLite over network filesystems. Monitor worker health and disk headroom.
 - [ ] Use distinct service accounts. Restrict private directories to the owner (0700) and credentials, databases, uploads and logs to 0600 or equivalent ACLs. SQLite needs directory write access for WAL and shared memory. Make code and frozen runs read-only to runtime users. Keep Compose UID 10001, dropped capabilities, read-only root filesystem and the portal's read-only credential mount. Grant backup access separately.
 - [ ] Inject secrets from a protected secret store. Keep credentials out of source, images, process arguments, browser code, log metadata and general backups. Environment variables override local .env values, which override `service-data/desktop/.credentials.env`. Compose does not automatically forward arbitrary host variables. Explicitly map required settings in a protected override and check the effective behavior without printing secrets.
 
@@ -60,10 +60,9 @@ Check that a pre-rotation browser session no longer restores its selected batch 
 Suggested starting targets are daily backups, a recovery point within 24 hours and a four-hour recovery window. Agree stricter targets with the data owner when needed. Back up before migrations and model changes, and rehearse recovery quarterly.
 
 1. Block new writes at the gateway. Drain jobs, record counts and the last audit ID, then stop writers and training processes. Stop the desktop with `python run_desktop.py stop` or Compose with `docker compose stop` using the deployment's original overrides. Stop the historical service through its supervisor separately. Do not use `down -v`.
-2. From the project root, mount an encrypted backup destination outside the checkout. Set `BACKUP_DIR` to a **new** timestamped directory. Set `CODERED_STORAGE` to the actual backend directory if customized. Use the following Python 3.11+ example for the historical host. It includes any local desktop databases. For portal-only deployments use the same SQLite backup function on the mounted workspace database and omit the historical database and uploads. Snapshot any external frozen mounts and centralized logs separately. If the legacy console is deployed, archive `service-data/console-*/api.log` and `ui.log` under the same backup identifier. Never archive the entire desktop directory as it can contain credentials.
+2. From the project root, mount an encrypted backup destination outside the checkout. Set `BACKUP_DIR` to a **new** timestamped directory. Set `CODERED_STORAGE` to the actual backend directory if customized. Use the following Python 3.11+ example for the historical host. It includes any local desktop databases. For portal-only deployments use the same SQLite backup function on the mounted workspace database and omit the historical database. Snapshot any external frozen mounts and centralized logs separately. If the legacy console is deployed, archive `service-data/console-*/api.log` and `ui.log` under the same backup identifier. Never archive the entire desktop directory as it can contain credentials.
 
 ```python
-import hashlib
 import os
 import shutil
 import sqlite3
@@ -93,7 +92,7 @@ snapshot(store / "backend.sqlite3", dest / "backend.sqlite3")
 for name in ("workspace.sqlite3", "practice.sqlite3"):
     if (desk / name).is_file():
         snapshot(desk / name, dest / "desktop" / name)
-for source, name in [(store / "uploads", "uploads"), (desk / "logs", "logs"),
+for source, name in [(desk / "logs", "logs"),
                      (root / "runs", "runs"), (root / "reports", "reports")]:
     if source.exists():
         if source.is_symlink() or any(p.is_symlink() for p in source.rglob("*")):
@@ -101,14 +100,10 @@ for source, name in [(store / "uploads", "uploads"), (desk / "logs", "logs"),
         shutil.copytree(source, dest / name)
 shutil.copy2(root / "requirements.txt", dest / "requirements.txt")
 with closing(sqlite3.connect(dest / "backend.sqlite3")) as db:
-    for identity, expected in db.execute("SELECT id,sha256 FROM datasets"):
-        with (dest / "uploads" / (identity + ".csv")).open("rb") as stream:
-            if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
-                raise RuntimeError("Upload checksum mismatch")
     print("Last audit ID", db.execute("SELECT max(id) FROM audit_log").fetchone()[0])
 ```
 
-3. Use the [SQLite backup API](https://www.sqlite.org/backup.html) as above. Copying a live main database alone can lose WAL commits. Confirm the expected databases, uploads, logs and completed runs are present. Compare the audit ID, dataset and review counts against the drained service. Treat any exception, missing expected file or mismatch as a failed backup.
+3. Use the [SQLite backup API](https://www.sqlite.org/backup.html) as above. Copying a live main database alone can lose WAL commits. Confirm the expected databases, logs and completed runs are present. Compare the audit ID, dataset and review counts against the drained service. Treat any exception, missing expected file or mismatch as a failed backup.
 4. On a GNU/Linux backup host run the following in the new backup directory. Sign the manifest or save its digest in an independent protected system alongside the release revision and model digests. A checksum stored only with the files cannot establish authenticity.
 
 ```sh
@@ -121,16 +116,16 @@ sha256sum -c SHA256SUMS
 ## Restore and validate
 
 1. Isolate the recovery host and stop all writers. Select a backup before the failure. Verify the manifest signature or independently recorded digest, then run `sha256sum -c SHA256SUMS` in the backup directory. Reject unexpected extra files. Keep the original failed storage and its WAL/SHM files intact for investigation.
-2. Provision the recorded application revision and locked environment. Restore to **empty staging directories**. Place `backend.sqlite3` and its matching `uploads/` together under the configured storage root. Put desktop databases back under `service-data/desktop/` or the workspace volume. Never mix old WAL or SHM sidecars with restored databases. Keep historical logs in a separate read-only archive. Do not restore stale PID/state files, tokens or .env files.
+2. Provision the recorded application revision and locked environment. Restore to **empty staging directories**. Place `backend.sqlite3` under the configured storage root. Put desktop databases back under `service-data/desktop/` or the workspace volume. Never mix old WAL or SHM sidecars with restored databases. Keep historical logs in a separate read-only archive. Do not restore stale PID/state files, tokens or .env files.
 3. Restore the exact trusted run directories and reports into a clean release location. Verify every file against the signed release inventory, including `complete.json`, `reports/freeze_marker.json`, `reports/model_manifest.json` and all listed artifacts. Compare the manifest SHA-256 with the approved value and queued job versions. Mount runs read-only. Never repair hashes in place.
-4. Restore current secrets separately and reapply ownership and ACLs. Before startup open each restored database read-only. Require `PRAGMA integrity_check` to return one `ok` row and `PRAGMA foreign_key_check` to return no rows. Compare counts for datasets, scores, jobs, reviews and audit events against the backup record. Recheck upload hashes. Check the desktop cases and history separately.
+4. Restore current secrets separately and reapply ownership and ACLs. Before startup open each restored database read-only. Require `PRAGMA integrity_check` to return one `ok` row and `PRAGMA foreign_key_check` to return no rows. Compare counts for datasets, scores, jobs, reviews and audit events against the backup record. Check the desktop cases and history separately.
 5. Start one API instance in isolation. The historical worker can resume queued or expired leased jobs immediately. Confirm the intended model mappings first, then inspect job progress and failures. Start Django, check probes, authenticated owner access, the expected model version and a known synthetic case in a disposable workspace. Verify the request ID across both logs. Check for duplicate processing before reopening traffic. Record actual recovery time and data loss. On failure, isolate the staged copy and retry from a verified set.
 
 ## Rotation, retention and capacity
 
 - Send stderr to a protected collector with UTC clock synchronization. Restrict reads to operators, encrypt transport and storage, and audit access. Follow the [OWASP logging guidance](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html) when configuring third-party and proxy logs.
 - Compose currently limits each container's json-file driver to three 10 MB files. The desktop launcher rolls `desktop.log` to `desktop.previous` above 2,000,000 bytes on an inactive launch. Long-lived processes need external rotation. Prefer supervisor-managed capture with daily or 50 MiB rotation, compression and tested reopen behavior.
-- As a starting policy, keep operational logs searchable for 14 days and encrypted archives for 90 days, subject to approved privacy, legal hold and incident policies. Keep 30 daily recovery sets plus 12 monthly sets if approved. Never truncate SQLite review or audit history as part of log cleanup.
+- As a starting policy, keep operational logs searchable for 14 days and encrypted archives for 90 days, subject to approved privacy, legal hold and incident policies. Keep 30 daily recovery sets plus 12 monthly sets if approved. Historical audit events expire after 30 days by default. Configure `CODERED_AUDIT_RETENTION_DAYS` before startup to match policy. Review history remains until explicit dataset deletion.
 - Monitor filesystem bytes, inodes, WAL growth, upload growth, explanation cache size and backup age. Cache entries persist across reloads without automatic expiry. When required by retention policy, stop writers and clear only the `explanation_cache` table in the appropriate store. The service can recompute these results. Warn at 75% used or a missed daily backup. Page at 90%, a failed integrity check or insufficient space for the next upload and backup. Pause ingestion, expand storage or move verified archives. Never delete live WAL, uploads or frozen runs to free space.
 
 ## Incident response

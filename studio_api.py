@@ -14,7 +14,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from desk.engines import Simulator
 from desk.store import ExplanationCache
 from src.serve import explanations
-from src.local_config import load_env, selected_run, workspace_db
+from src.local_config import require_single_worker, load_env, selected_run, workspace_db
 from src.serve.schemas import Transaction
 from src.serve.runtime import configured_runs, initialize, install, report
 
@@ -41,6 +41,7 @@ def build_registry():
 
 @asynccontextmanager
 async def lifespan(app):
+    require_single_worker()
     if len(os.environ.get("STUDIO_API_KEY", "")) < 32:
         raise RuntimeError("Set STUDIO_API_KEY to at least 32 characters")
     initialize(app, {"studio": os.environ["STUDIO_API_KEY"]}, build_registry)

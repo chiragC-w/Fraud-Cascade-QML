@@ -10,7 +10,7 @@ The console needed dataset upload/validation/preview, durable scoring, owner-sco
 
 ## Launch on Windows without make
 
-Run all commands from `C:\Users\chira\OneDrive\Desktop\credit-codered-work` with the existing environment installed from `requirements.txt`. Set credentials through your shell/secret manager, never a source file. For a local temporary principal, this PowerShell assignment generates a key without displaying it:
+Run all commands from `<repo-root>` with the existing environment installed from `requirements.txt`. Set credentials through your shell/secret manager, never a source file. For a local temporary principal, this PowerShell assignment generates a key without displaying it:
 
 ```powershell
 $env:CODERED_API_KEYS = & .venv\Scripts\python.exe -c "import json,secrets; print(json.dumps({'analyst':secrets.token_urlsafe(32)}))"
@@ -73,7 +73,7 @@ The requested benchmark/regression/run test files, baseline isolation-reducer te
 
 The original backend verifier initially failed because its legacy offline reference used the quantum cascade while the new API defaults to classical. With explicit user approval, exactly three request-mode selections were updated: single and batch quantum requests in `src/serve/verify_backend.py`, and the quantum request in `src/verify_run.py`. All 14 and six respective assertion statements and their tolerances are unchanged. No scoring model, threshold or scientific implementation was changed to make a restored test pass.
 
-Commands executed from the standalone clone using the existing interpreter at `C:\Users\chira\OneDrive\Desktop\ORCA_projects\codered\.venv\Scripts\python.exe` (shown as `<python>`):
+Commands executed from the standalone clone using the existing interpreter at `.venv\Scripts\python.exe` (shown as `<python>`):
 
 ```text
 <python> -m pytest tests -q --basetemp=service-data/pr-tests-approved

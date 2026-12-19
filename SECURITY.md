@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Keep vulnerability details private. If **Report a vulnerability** is available on
-the [Security tab](https://github.com/chiragC-w/Fraud-Cascade-QML/security),
+the [Security tab](https://github.com/chiragC-w/credit-codered/security),
 use it to send a private report to the maintainers.
 
 If the button is unavailable, open a blank GitHub issue titled **Private security

@@ -29,7 +29,7 @@ The first command creates the environment and installs dependencies, then runs t
 
 ## Final-source clean-clone evidence
 
-Clean source clone: `C:\Users\chira\AppData\Local\Temp\codered-repro-final`, made with `git clone --no-hardlinks` at `1da9bdf`. No source patches or local frozen artifacts were copied into it. Commands below used the isolated Python 3.13 environment previously installed from `requirements.lock` in `codered-audit-clean`; no dependency or source overrides were used.
+Clean source clone: `<temp>\codered-repro-final`, made with `git clone --no-hardlinks` at `1da9bdf`. No source patches or local frozen artifacts were copied into it. Commands below used the isolated Python 3.13 environment previously installed from `requirements.lock` in `codered-audit-clean`; no dependency or source overrides were used.
 
 | Command | Observed result |
 |---|---|
@@ -54,7 +54,7 @@ The actual HTTP check starts the selected-run server on a temporary localhost po
 
 ## One-command setup evidence
 
-A separate clone, `C:\Users\chira\AppData\Local\Temp\codered-repro-clean`, was created at `d4fc9f7` with no virtual environment or local artifacts. Executed:
+A separate clone, `<temp>\codered-repro-clean`, was created at `d4fc9f7` with no virtual environment or local artifacts. Executed:
 
 ```text
 python run.py --run-id clean-synthetic --synthetic --smoke
