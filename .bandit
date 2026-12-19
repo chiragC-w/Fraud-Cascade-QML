@@ -1,0 +1,3 @@
+[bandit]
+# Test assertions and synthetic fixtures are verified by the test suites.
+exclude = */.venv*/*,*/.verification/*,*/.git/*,*/runs/*,*/data/raw/*,./tests/*,*/frontend/test_platform.py,*/frontend/tests.py,*/app/portal/tests.py

@@ -1,0 +1,1 @@
+<a href="{% url key %}" {% if page == key %}aria-current="page"{% endif %}>{% include "includes/icon.html" %}{{ label }}{% if key == 'batch' %}<span id="activity" data-feed="{% url 'progress' %}" hidden></span>{% endif %}</a>

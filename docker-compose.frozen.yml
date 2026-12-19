@@ -1,0 +1,22 @@
+# Opt in to an existing, trusted run. Mount only that directory.
+x-frozen: &frozen
+  environment:
+    DESK_DEMO: "0"
+    CODERED_RUN_ROOT: runs/selected
+  volumes:
+    - type: bind
+      source: "${CODERED_RUN_PATH:-./runs/demo}"
+      target: /app/runs/selected
+      read_only: true
+      bind:
+        create_host_path: false
+
+services:
+  api:
+    <<: *frozen
+    build:
+      target: frozen
+  portal:
+    <<: *frozen
+    build:
+      target: simulator

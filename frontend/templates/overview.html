@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block action %}<a class="primary" href="/score/">Score transaction　→</a>{% endblock %}
+{% block content %}
+<article id="getting-started">
+<div class="row"><h2>Getting started</h2><span class="pill">{{ guide.completed }} of 3 complete</span></div>
+<div class="guide">
+<div><small>{% if guide.samples %}&#10003; Ready{% else %}Needs attention{% endif %}</small>
+<h3>1. Try synthetic data</h3>
+{% if guide.samples %}<p>{{ guide.samples }} sample transactions are available. No upload needed.</p><a href="/score/?sample=baseline">Load a sample transaction &rarr;</a>
+{% else %}<p>Sample data unavailable. Check the installation or upload a CSV.</p><a href="/batch/">Upload CSV</a>{% endif %}</div>
+<div><small>{% if guide.verified %}&#10003; Ready{% else %}Needs attention{% endif %}</small>
+<h3>2. Check the scoring service</h3>
+<p>{% if demo %}Synthetic simulator. No trained model is selected.{% else %}Selected run <code>{{ run }}</code> &middot; {% if guide.verified %}SHA-256 verified{% else %}verification pending{% endif %}.{% endif %}</p>
+{% if guide.verified %}<a href="/dataset/">View prerequisites</a>{% else %}<a href="/">Retry connection</a>{% endif %}</div>
+<div><small>{% if guide.scored %}&#10003; Complete{% elif guide.enabled %}Next step{% else %}Paused{% endif %}</small>
+<h3>3. Score a transaction</h3>
+{% if guide.scored %}<p>This workspace has a saved score. Inspect its route and explanation.</p><a href="/queue/">Open review queue &rarr;</a>
+{% elif staff %}<p>Staff mode uses manual checks only.</p><form action="/mode/" method="post">{% csrf_token %}<button name="staff" value="no">Return to analyst mode</button></form>
+{% elif guide.enabled %}<p>Open the studio and select Score transaction to save your first result.</p><a href="/score/?sample=baseline">Open scoring studio &rarr;</a>
+{% else %}<p>Restore scoring before submitting. Manual checks are recorded separately.</p><a href="/bank/">Open staff desk</a>{% endif %}</div>
+</div>
+<div class="badges"><form action="/batch/" method="post">{% csrf_token %}{% if not online or integrity != 'Verified' or staff %}<input type="hidden" name="manual" value="yes"><button name="kind" value="samples">Check samples with manual rules →</button>{% else %}<button name="kind" value="samples">Run synthetic batch →</button>{% endif %}</form><a href="/queue/">Review cases</a><a href="/bank/">Try staff mode</a></div></article>
+<article class="status">
+<div><small>FastAPI connection</small><strong class="{% if online %}good{% endif %}">{% if online %}Connected{% else %}Offline{% endif %}</strong></div>
+<div><small>Artifact SHA-256</small><strong class="{% if integrity == 'Verified' and not demo %}good{% endif %}">{% if demo %}Simulator · N/A{% elif integrity == "Verified" %}Verified{% else %}Unverified{% endif %}</strong></div>
+<div><small>Django tests</small><strong class="{% if suite.status == 'Passed' %}good{% endif %}">{{ suite.status|default:"No test report" }}</strong><small>{{ suite.timestamp }}</small></div>
+</article>
+<article>
+<div class="row"><h2>Decision pipeline</h2><span class="pill">Hybrid cascade</span></div>
+<div class="flow">
+<div>{% include "includes/icon.html" with icon="db" %}<b>Preprocessing</b>log1p(Amount)<br>Cyclic time</div>
+<div>{% include "includes/icon.html" with icon="pulse" %}<b>Stage 1</b>{% if cascade.stage1.name == 'rbf_svm' %}RBF-SVM{% else %}{{ cascade.stage1.name|default:"Unknown"|upper }}{% endif %}<br>Calibrated score</div>
+<div>{% include "includes/icon.html" with icon="route" %}<b>Band check</b>Outside band<br>→ Early exit</div>
+<div>{% include "includes/icon.html" with icon="atom" %}<b>Stage 2</b>Quantum kernel<br>Logistic combiner</div>
+<div>{% include "includes/icon.html" with icon="check" %}<b>Decision</b>Validation threshold<br>Review or clear</div></div>
+<div class="note">↳　<b>Classical fallback</b>　Drift, timeout, saturation or kernel failure returns the Stage 1 score.</div>
+</article>
+<div class="columns"><article><div class="row"><h2>Average precision</h2><a href="/benchmarks/">Benchmarks →</a></div>
+{% for value in models.ap %}<div class="bar"><div class="row">{% cycle 'Classical only' 'RBF control' 'Quantum cascade' %}<code>{{ value|floatformat:6 }}</code></div><meter min="0" max="1" value="{{ value }}"></meter></div>{% empty %}Metrics unavailable{% endfor %}</article>
+<article><div class="row"><h2>Evaluation snapshot</h2><a href="/diagnostics/">Audit →</a></div>
+<dl><dt>Test transactions</dt><dd>{{ data.test_rows|default:"—" }}</dd><dt>Fraud cases</dt><dd>{{ data.test_frauds|default_if_none:"—" }}</dd><dt>Quantum band</dt><dd>{{ data.cascade_band.quantum_rows|default_if_none:"—" }}</dd></dl>
+<small>Report manifest · SHA-256</small><code class="hash">{{ data.freeze_manifest_sha256|default:"Unavailable" }}</code></article></div>
+{% endblock %}

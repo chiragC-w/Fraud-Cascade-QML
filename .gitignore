@@ -10,13 +10,21 @@ runs/
 
 service-data/
 .env
+.credentials.env
 
 # Local verification and secrets/runtime databases
 .verification/
 .env*
+!.env.example
 *.db
 *.db-*
 *.sqlite
 *.sqlite-*
 *.sqlite3
 *.sqlite3-*
+.venv-ui/
+
+# Local test inputs and scratch CSVs at the repository root
+/.local-tests/
+/test*.csv
+/auth/

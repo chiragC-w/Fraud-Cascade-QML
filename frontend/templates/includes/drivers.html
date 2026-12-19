@@ -1,0 +1,8 @@
+{% for item in ranked %}
+<div class="driver {% if item.delta > 0 %}up{% else %}down{% endif %}">
+<strong>{{ item.feature }}</strong>
+<progress aria-hidden="true" max="1" value="{{ item.scale|stringformat:'.10f' }}"></progress>
+<span>{{ item.direction|capfirst }} <code>{{ item.delta|stringformat:"+.5g" }}</code></span>
+</div>
+{% if item.changes_band %}<small>Zeroing {{ item.feature }} changes band membership.</small>{% endif %}
+{% empty %}<p>No input changed the Stage 1 probability when zeroed individually.</p>{% endfor %}

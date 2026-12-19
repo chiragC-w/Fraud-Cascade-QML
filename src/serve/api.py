@@ -5,6 +5,10 @@ import json
 import logging
 from functools import lru_cache
 
+from src.local_config import load_env
+
+load_env()
+
 import joblib
 import numpy as np
 import pandas as pd

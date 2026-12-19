@@ -1,0 +1,12 @@
+<section aria-label="Score explanation">
+<h3 class="spaced">Why this score?</h3>
+{% if effects %}
+<p>Largest changes in Stage 1 fraud probability compared with setting each input to zero. Effects can overlap.</p>
+{% if route == "quantum" or case.route == "quantum" %}<p class="note">The final quantum combination is outside this explanation.</p>{% endif %}
+{% include "includes/drivers.html" %}
+{% if not compact %}
+<details><summary>All 30 local effects</summary>
+{% for e in effects %}<div class="row"><code>{{ e.feature }}</code>{% if e.changes_band %}Band changes{% endif %}<code>{{ e.delta|floatformat:12 }}</code></div>{% endfor %}</details>
+{% endif %}
+{% else %}<p class="note">Explanation unavailable for this model or score. The stored decision is unchanged.</p>{% endif %}
+</section>

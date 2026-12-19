@@ -5,6 +5,11 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from src.local_config import load_env
+from src.service_errors import api_message
+
+load_env()
+
 
 class APIError(Exception):
     pass
@@ -27,35 +32,42 @@ class Client:
             if not isinstance(key, str) or len(key) < 32:
                 raise ValueError()
             self._key = key
+        except (ValueError, KeyError, TypeError):
+            raise APIError('Set CODERED_API_KEYS to a JSON map of principals to keys of at least 32 characters. Select a matching CODERED_UI_PRINCIPAL.') from None
+        try:
             self.base = os.environ.get('CODERED_API_URL', 'http://127.0.0.1:8000').rstrip('/')
             url = urlsplit(self.base)
-            if url.username or url.password or url.query or url.fragment or url.path or not url.hostname:
+            if url.port == 0 or url.username or url.password or url.query or url.fragment or url.path or not url.hostname:
                 raise ValueError()
             if url.scheme != 'https' and not (url.scheme == 'http' and url.hostname in {'localhost', '127.0.0.1', '::1'}):
                 raise ValueError()
             self.principal = principal
         except (ValueError, KeyError, TypeError):
-            raise APIError('Configure CODERED_API_KEYS, CODERED_UI_PRINCIPAL (when multiple keys exist), and a trusted local HTTP or HTTPS CODERED_API_URL in the server environment.') from None
+            raise APIError('Set CODERED_API_URL to a local HTTP or trusted HTTPS origin without credentials, path or query.') from None
 
-    def request(self, path, body=None, *, raw=None, params=None):
+    def request(self, path, body=None, *, raw=None, params=None, idempotency_key=None):
         if params:
             path += '?' + urlencode(params)
         data = raw if raw is not None else json.dumps(body).encode() if body is not None else None
         headers = {'X-API-Key': self._key, 'Content-Type': 'text/csv' if raw is not None else 'application/json'}
+        if idempotency_key:
+            headers["Idempotency-Key"] = idempotency_key
         request = Request(self.base + path, data=data, headers=headers)
         try:
             with build_opener(NoRedirect()).open(request, timeout=120) as response:
                 return json.load(response)
         except HTTPError as exc:
-            messages = {401: 'Authentication failed. Check the server environment.',
-                        404: 'Record or configured model not found.',
-                        413: 'File exceeds the upload limit.',
-                        415: 'Upload must be a UTF-8 CSV.',
-                        422: 'Validation failed. Check schema, finite numeric values, nonnegative Time/Amount, optional binary Class, and unique transaction IDs.',
-                        503: 'Scoring unavailable. Check configured artifacts and server integrity checks.'}
-            raise APIError(messages.get(exc.code, 'The API rejected this request.')) from None
-        except (URLError, OSError, ValueError):
-            raise APIError('The API is unavailable or returned an invalid response. Check the backend service.') from None
+            try:
+                body = json.loads(exc.read(65536))
+            except (OSError, ValueError, RecursionError):
+                body = None
+            raise APIError(api_message(exc.code, body, legacy=True)) from None
+        except TimeoutError:
+            raise APIError('Request timed out. Check the job status before resubmitting.') from None
+        except (URLError, OSError):
+            raise APIError('Cannot reach the backend. Start the legacy service and check CODERED_API_URL.') from None
+        except (ValueError, RecursionError):
+            raise APIError('Check CODERED_API_URL and the API key format. The client expected a JSON response.') from None
 
 
 def comparison_rows(result):

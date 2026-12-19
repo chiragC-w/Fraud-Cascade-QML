@@ -1,12 +1,142 @@
-name: synthetic-tests
+name: CodeRed portal
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: .venv/bin/python
+          - os: macos-latest
+            python: .venv/bin/python
+          - os: windows-latest
+            python: .venv/Scripts/python.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    env:
+      DESK_PRACTICE: "1"
+      MPLBACKEND: Agg
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - run: python -m pip install -r requirements.lock
-      - run: python -m pytest tests -q
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install OpenMP for Apple silicon
+        if: runner.os == 'macOS'
+        run: brew list libomp >/dev/null 2>&1 || brew install libomp
+      - if: runner.os != 'Windows'
+        run: PYTHON=python sh setup.sh --setup-only
+      - if: runner.os == 'Windows'
+        run: ./setup.ps1 -SetupOnly
+      - name: Lint Python and check deployment formatting
+        run: |
+          python -m pip install ruff==0.14.10
+          python -m ruff check --isolated --select E9,F63,F7,F82 .
+          python -m ruff check --isolated launcher/stack.py tests/test_portability.py
+          python -m ruff format --isolated --check launcher/stack.py tests/test_portability.py
+      - name: Record all frozen files
+        shell: bash
+        run: python -m launcher.integrity --all > frozen.sha256
+      - run: ${{ matrix.python }} -m pytest -q
+      - run: ${{ matrix.python }} frontend/manage.py test
+      - run: ${{ matrix.python }} -m django test app.portal.tests --settings=app.portal.settings
+      - name: Exercise managed services
+        run: |
+          python run_desktop.py start --run demo --no-browser
+          python run_desktop.py status
+          python -m launcher.smoke
+      - name: Check simulator fallback after stopping trained inference
+        env:
+          DESK_DEMO: "1"
+        run: |
+          python run_desktop.py stop
+          python run_desktop.py start --no-browser
+          python -m launcher.smoke --simulator
+      - name: Exercise read-only frozen inference with the native synthetic run
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          python run_desktop.py stop
+          export CODERED_RUN_PATH="$RUNNER_TEMP/demo"
+          cp -R runs/demo "$CODERED_RUN_PATH"
+          chmod -R a+rX "$CODERED_RUN_PATH"
+          stack=(docker compose -f docker-compose.yml -f docker-compose.frozen.yml)
+          trap '"${stack[@]}" down' EXIT
+          "${stack[@]}" up --build -d --wait --wait-timeout 180 || { "${stack[@]}" logs; exit 1; }
+          python -m launcher.smoke --url http://127.0.0.1:8001
+          diff -qr runs/demo "$CODERED_RUN_PATH"
+      - name: Stop and check frozen files
+        if: always()
+        shell: bash
+        run: |
+          python run_desktop.py stop
+          test ! -e service-data/desktop/state.json
+          git diff --exit-code -- reports
+          if test -f frozen.sha256; then
+            python -m launcher.integrity --all frozen.sha256
+          fi
+  python-security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install isolated scanning tools
+        run: python -m pip install --only-binary=":all:" bandit==1.9.4 pip-audit==2.10.1
+      - name: Bandit application scan
+        run: python -m bandit --ini .bandit -r . -ll
+      - name: Audit every pinned version across platforms
+        if: ${{ !cancelled() }}
+        run: python launcher/dependencies.py audit
+  secrets-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan Git history with Gitleaks
+        run: |
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl -fsSL --retry 3 https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz -o "$archive"
+          echo "9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --log-opts="--all" .
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: docker compose config --quiet
+      - run: docker compose -f docker-compose.yml -f docker-compose.frozen.yml config --quiet
+      - name: Build and start both services
+        run: |
+          docker compose build
+          docker compose up -d --wait --wait-timeout 120
+          docker compose ps
+          docker compose exec -T portal sh -ec 'test "$(id -u)" = 10001 && test -w service-data/desktop && test ! -w auth && test ! -w runs && test ! -e .env'
+          docker compose exec -T api sh -ec 'test "$(id -u)" = 10001 && test -w auth && test ! -w runs && test ! -e .env'
+          test "$(docker compose port api 8001)" = "127.0.0.1:8001"
+      - run: python -m launcher.smoke --url http://127.0.0.1:8001 --simulator
+      - name: Verify documented check inside the read-only portal
+        run: docker compose exec -T portal python -m launcher.smoke --url http://127.0.0.1:8001 --simulator
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down

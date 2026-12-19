@@ -1,3 +1,0 @@
-python: '3.13'
-source: requirements.lock
-notes: Optional HQNN and hardware packages are excluded from the default environment.

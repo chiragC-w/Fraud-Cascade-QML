@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Dataset upload{% endblock %}
+{% block crumb %}Dataset upload{% endblock %}
+{% block heading %}Dataset upload{% endblock %}
+{% block subtitle %}Check your columns and values before starting a batch.{% endblock %}
+{% block action %}<a href="{% url 'sample_csv' %}">Download synthetic CSV</a>{% endblock %}
+{% block content %}
+<div class="columns">
+  <article>
+    <h2>Choose transactions</h2>
+    <p>UTF-8 CSV with up to 5,000 rows and 10 MB. Use this column order. The optional Class label is excluded from scoring.</p>
+    <code>Time, V1 &hellip; V28, Amount, Class</code>
+    <form method="post" enctype="multipart/form-data">{% csrf_token %}
+      <input class="spaced" type="file" name="file" aria-label="Transaction CSV" accept=".csv">
+      <div class="badges">
+        <button class="primary" name="action" value="preview">Preview CSV</button>
+        <button name="action" value="sample">Load synthetic sample</button>
+      </div>
+    </form>
+    <p>Previews are available for up to 15 minutes in this session. Scoring saves cases in the current workspace.</p>
+  </article>
+  <article>
+    {% if preview %}
+      <small>Current preview &middot; {% if preview.synthetic %}Synthetic data{% else %}Uploaded CSV &middot; Unverified origin{% endif %}</small>
+      <h2 class="hash">{{ preview.name }}</h2>
+      <div class="badges"><span class="pill clear">{{ preview.count }} valid row{{ preview.count|pluralize }}</span><span class="pill">{{ preview.repeats }} repeated input{{ preview.repeats|pluralize }}</span></div>
+      {% if preview.repeats %}<p>All rows will be scored, including repeats.</p>{% endif %}
+      <form method="post">{% csrf_token %}
+        <input type="hidden" name="token" value="{{ token }}">
+        {% include "includes/manual.html" %}
+        <div class="badges"><button class="primary" name="action" value="score">Score batch</button>
+          <button name="action" value="discard">Discard preview</button></div>
+      </form>
+    {% else %}
+      <h2>Ready to preview</h2>
+      <p>Preview checks every row and shows the first five. Start scoring when you are ready to follow progress in Live batches.</p>
+      <a href="{% url 'dataset' %}">Assess the full local ULB file &rarr;</a>
+    {% endif %}
+  </article>
+</div>
+{% if preview %}
+<article><h2>First {{ preview.sample|length }} row{{ preview.sample|length|pluralize }}</h2>
+  <div class="scroll" style="overflow-x:auto"><table>
+    <thead><tr><th>Row</th><th>Time (s)</th><th>Amount</th>{% for value in preview.sample.0.V %}<th>V{{ forloop.counter }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for row in preview.sample %}<tr><td>{{ forloop.counter }}</td><td>{{ row.Time }}</td><td>{{ row.Amount }}</td>{% for value in row.V %}<td>{{ value }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table></div>
+</article>
+{% endif %}
+{% endblock %}

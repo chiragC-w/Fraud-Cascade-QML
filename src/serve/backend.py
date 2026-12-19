@@ -7,19 +7,25 @@ import os
 from pathlib import Path
 import secrets
 import time
+import threading
 import uuid
 
 from fastapi import FastAPI, Depends, Header, HTTPException, Query, Request
-from fastapi.exceptions import RequestValidationError
+from src.serve.runtime import configured_runs, initialize, install, report
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from src.local_config import load_env
+
+load_env()
+
 from src.common import SOURCE_ROOT
-from src.serve.schemas import Transaction, BatchRequest, Review
+from src.serve.schemas import Transaction, BatchRequest, Review, BulkReview
 from src.serve.store import Store
 from src.serve.registry import ModelRegistry
 from src.serve.jobs import Worker
 from src.serve.upload import ingest
+from src.serve.explanations import attribution
 
 
 def create_app():
@@ -28,29 +34,33 @@ def create_app():
         keys = json.loads(os.environ.get('CODERED_API_KEYS','{}'))
         if not isinstance(keys,dict) or not keys or any(not isinstance(k,str) or not k or not isinstance(v,str) or len(v)<32 for k,v in keys.items()) or len(set(keys.values()))!=len(keys):
             raise RuntimeError('CODERED_API_KEYS must map distinct principals to distinct secrets of at least 32 characters')
-        choices = json.loads(os.environ.get('CODERED_MODEL_RUNS','{}'))
-        # Existing chosen-run CLI supplies CODERED_RUN_ROOT; keep it read-only.
-        if not choices and os.environ.get('CODERED_RUN_ROOT'):
-            chosen = Path(os.environ['CODERED_RUN_ROOT']).resolve()
-            choices = {'default':chosen.relative_to(SOURCE_ROOT/'runs').as_posix()}
-        if not isinstance(choices,dict) or any(not isinstance(k,str) or not isinstance(v,str) for k,v in choices.items()):
-            raise RuntimeError('Invalid model registry configuration')
+        def build_registry():
+            root = SOURCE_ROOT / "runs"
+            choices = configured_runs(root)
+            registry = ModelRegistry(root, choices)
+            try:
+                for name in choices:
+                    registry.get(name)
+            except Exception as exc:
+                registry.close()
+                raise RuntimeError(f"Unable to verify configured model {name!r} ({type(exc).__name__})") from None
+            return registry
+
         storage = Path(os.environ.get('CODERED_STORAGE',SOURCE_ROOT/'service-data')).resolve()
         # Runtime state must never be placed inside source, data, reports or frozen run trees.
         if not storage.is_relative_to(SOURCE_ROOT/'service-data') and (storage == SOURCE_ROOT or storage.is_relative_to(SOURCE_ROOT)):
             raise RuntimeError('Use service-data or an external directory for backend storage')
         storage.mkdir(parents=True,exist_ok=True)
-        app.state.keys = keys
         app.state.storage = storage
         app.state.store = Store(storage/'backend.sqlite3')
-        app.state.registry = ModelRegistry(SOURCE_ROOT/'runs', choices)
-        app.state.worker = Worker(app.state.store,app.state.registry)
+        initialize(app, keys, build_registry)
+        app.state.worker = Worker(app.state.store, app.state.models)
         app.state.worker.start()
         try:
             yield
         finally:
             app.state.worker.close()
-            app.state.registry.close()
+            app.state.models.replace(None)
 
     app = FastAPI(title='CodeRed historical scoring backend',lifespan=lifespan)
 
@@ -67,9 +77,11 @@ def create_app():
                 return JSONResponse({'detail':'Invalid Content-Length'},status_code=400)
         return await call_next(request)
 
-    @app.exception_handler(RequestValidationError)
-    async def invalid_input(request, exc):
-        return JSONResponse({'detail':[{'loc':e['loc'],'type':e['type'],'msg':'Invalid input'} for e in exc.errors()]},status_code=422)
+    install(app, persistent=True)
+
+    def registry_for(request: Request):
+        with request.app.state.models.borrow() as registry:
+            yield registry
 
     def authenticated(request: Request, x_api_key: str | None = Header(default=None)):
         keys = request.app.state.keys
@@ -80,12 +92,13 @@ def create_app():
         request.app.state.store.event('', 'auth_rejected')
         raise HTTPException(401,'Invalid or missing API key')
 
-    def model_for(request, name):
+    def model_for(registry, name):
         try:
-            return request.app.state.registry.get(name)
+            return registry.get(name)
         except KeyError:
             raise HTTPException(404,'Unknown model') from None
-        except Exception:
+        except Exception as exc:
+            report('model_unavailable', exc)
             raise HTTPException(503,'Model unavailable or integrity check failed') from None
 
     @app.get('/health')
@@ -97,14 +110,56 @@ def create_app():
         return {'models':list(request.app.state.registry.choices)}
 
     @app.post('/score')
-    def score(transaction: Transaction, request: Request, model: str = Query(default='default'), mode: str = Query(default='classical',pattern='^(classical|quantum)$'), owner=Depends(authenticated)):
-        scorer = model_for(request,model)
+    def score(transaction: Transaction, request: Request, model: str = Query(default='default'), mode: str = Query(default='classical',pattern='^(classical|quantum)$'), owner=Depends(authenticated), registry=Depends(registry_for)):
+        scorer = model_for(registry,model)
         try:
             result, events = scorer.score(transaction, mode=mode)
-        except Exception:
+        except Exception as exc:
+            report('scoring_failed', exc)
             request.app.state.store.event(owner,'scoring_failed')
             raise HTTPException(503,'Scoring unavailable') from None
         return request.app.state.store.single(owner,transaction,result,events,mode)
+
+    explanation_slots = threading.BoundedSemaphore(2)
+
+    @app.get("/transactions/{transaction_id}/explanation")
+    def explanation(transaction_id: str, request: Request, job_id: str | None = None,
+                    owner=Depends(authenticated), registry=Depends(registry_for)):
+        store = request.app.state.store
+        transaction = store.owned("transactions", transaction_id, owner)
+        if transaction is None:
+            raise HTTPException(404, "Transaction not found")
+        with store.connect() as db:
+            saved = db.execute(
+                """SELECT job_id, model_version, score, stage_used FROM scores
+                   WHERE transaction_id=? AND owner=? AND (? IS NULL OR job_id=?)
+                   ORDER BY id DESC LIMIT 1""",
+                (transaction_id, owner, job_id, job_id),
+            ).fetchone()
+        if saved is None:
+            raise HTTPException(404, "Score not found")
+        if not explanation_slots.acquire(blocking=False):
+            raise HTTPException(429, "Explanation capacity reached")
+        info = {"transaction_id": transaction_id, **dict(saved)}
+        try:
+            # Single scores store the manifest digest without a registry alias.
+            for name in registry.choices:
+                model = registry.get(name)
+                if model.version == saved["model_version"]:
+                    break
+            else:
+                raise ValueError("Missing frozen version")
+            row = Transaction(**json.loads(transaction["features"]))
+            result = attribution(model, row)
+            if saved["stage_used"] != "quantum" and result["stage1"] != saved["score"]:
+                raise ValueError("Stage 1 score mismatch")
+            return {**info, **result, "available": True}
+        except Exception as exc:
+            report("explanation_unavailable", exc)
+            return {**info, "available": False, "top_features": [],
+                    "message": "Explanation unavailable for this model or score."}
+        finally:
+            explanation_slots.release()
 
     @app.post('/datasets', status_code=201)
     async def upload(request: Request, data_type: str = Query(...,pattern='^(real|synthetic)$'), owner=Depends(authenticated)):
@@ -130,10 +185,11 @@ def create_app():
             path.unlink(missing_ok=True)
             request.app.state.store.event(owner,'upload_rejected')
             raise
-        except (ValueError,UnicodeError,csv.Error) as exc:
+        except (ValueError,csv.Error) as exc:
             path.unlink(missing_ok=True)
             request.app.state.store.event(owner,'upload_rejected')
-            raise HTTPException(422,str(exc)) from None
+            detail = 'Invalid CSV encoding or format' if isinstance(exc, (UnicodeError, csv.Error)) else str(exc)
+            raise HTTPException(422, detail) from None
         except BaseException:
             path.unlink(missing_ok=True)
             raise
@@ -151,13 +207,26 @@ def create_app():
         return row
 
     @app.post('/score/batch', status_code=202)
-    def batch(body: BatchRequest, request: Request, owner=Depends(authenticated)):
-        scorer = model_for(request,body.model)
+    def batch(body: BatchRequest, request: Request, owner=Depends(authenticated),
+              registry=Depends(registry_for),
+              idempotency_key: str | None = Header(None, min_length=1, max_length=128, pattern=r"^[!-~]+$")):
+        store = request.app.state.store
+        identity = None
         try:
-            identity = request.app.state.store.enqueue(owner,body.dataset_id,body.model,scorer.version,body.mode)
+            # Successful retries survive changes to the model registry.
+            if idempotency_key:
+                with store.connect() as db:
+                    identity = store.replay(db, owner, idempotency_key, body.dataset_id, body.model, body.mode)
+            if not identity:
+                scorer = model_for(registry, body.model)
+                identity = store.enqueue(owner, body.dataset_id, body.model, scorer.version,
+                                         body.mode, idempotency_key)
         except KeyError:
             raise HTTPException(404,'Dataset not found') from None
-        return {'job_id':identity,'status':'queued','model_version':scorer.version}
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
+        saved = store.owned("jobs", identity, owner)
+        return {"job_id": identity, "status": saved["status"], "model_version": saved["model_version"]}
 
     @app.get('/jobs/{job_id}')
     def job(job_id: str, request: Request, owner=Depends(authenticated)):
@@ -178,14 +247,24 @@ def create_app():
 
     @app.post('/transactions/{transaction_id}/reviews', status_code=201)
     def review(transaction_id: str, body: Review, request: Request, owner=Depends(authenticated)):
-        store = request.app.state.store
-        if not store.owned('transactions',transaction_id,owner):
-            raise HTTPException(404,'Transaction not found')
-        with store.connect() as db:
-            cursor = db.execute('INSERT INTO reviews(owner,transaction_id,verdict,note,created) VALUES(?,?,?,?,?)',
-                                (owner,transaction_id,body.verdict,body.note,time.time()))
-            store.audit(db,owner,'review_created',transaction_id,{'review_id':cursor.lastrowid})
-            return {'review_id':cursor.lastrowid}
+        try:
+            ids = request.app.state.store.review(owner, [transaction_id], body)
+        except KeyError:
+            raise HTTPException(404, "Transaction not found") from None
+        return {"review_id": ids[0]}
+
+    @app.post("/jobs/{job_id}/bulk-reviews", status_code=201)
+    def bulk_reviews(job_id: str, body: BulkReview, request: Request, owner=Depends(authenticated)):
+        ids = body.transaction_ids
+        if len(set(ids)) != len(ids):
+            raise HTTPException(422, "Select each transaction once")
+        if body.verdict == "uncertain" and not body.status and not body.note.strip():
+            raise HTTPException(422, "Enter a note or select a status")
+        try:
+            reviews = request.app.state.store.review(owner, ids, body, job_id)
+        except KeyError:
+            raise HTTPException(404, "Job or scored transaction not found") from None
+        return {"count": len(reviews), "review_ids": reviews}
 
     @app.get('/audit')
     def audit(request: Request, after: int = Query(default=0,ge=0), owner=Depends(authenticated)):

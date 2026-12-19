@@ -52,7 +52,7 @@ def main():
                 if child.poll() is not None:
                     raise RuntimeError('Verification backend failed; inspect its local log')
                 try:
-                    with urlopen(client.base+'/health', timeout=1) as response:
+                    with urlopen(client.base+'/health', timeout=1) as response:  # Verification uses the local loopback server.  # nosec B310
                         if response.status == 200:
                             return child
                 except (OSError, ConnectionError):

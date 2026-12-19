@@ -1,4 +1,4 @@
-﻿"""Preregister and run real ULB splits; freeze BOTH before opening either test."""
+"""Preregister and run real ULB splits; freeze BOTH before opening either test."""
 import argparse
 import hashlib
 import json
@@ -14,7 +14,10 @@ from src.run import SOURCE, run_path
 
 def digest(path):
     with Path(path).open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
+        checksum = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            checksum.update(chunk)
+        return checksum.hexdigest()
 
 
 def benchmark(run_id, csv, trials=50, bounded=False, split_reference=None, resume=False):

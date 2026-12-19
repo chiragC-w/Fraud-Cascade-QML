@@ -1,8 +1,11 @@
 """CodeRed console: python -m streamlit run app/streamlit_demo.py."""
 import json
+import uuid
+import hashlib
 from datetime import datetime, timezone
 from pathlib import Path
 import sys
+import time
 
 import pandas as pd
 import streamlit as st
@@ -13,6 +16,50 @@ from app.client import APIError, Client, comparison_rows, quantum_finding
 
 def timestamp(value):
     return datetime.fromtimestamp(value, timezone.utc).isoformat()
+
+
+def watch_job(client, job, total, *, preview=False):
+    """Only rerun the progress fragment while the legacy worker is active."""
+    terminal = ('completed', 'failed')
+    pending = job['status'] not in terminal
+
+    @st.fragment(run_every=1 if pending else None)
+    def monitor():
+        try:
+            current = client.request('/jobs/' + job['id']) if pending else job
+            if pending and current['status'] in terminal:
+                st.rerun()
+            done = current['processed']
+            label = f"{current['status'].title()} | {done} / {total}"
+            if pending:
+                elapsed = max(0, time.time() - current['created'])
+                eta = f"~{elapsed * (total - done) / done:.0f}s remaining" if done else "Estimating..."
+                label += f" | {elapsed:.0f}s elapsed | {eta}"
+            st.progress(min(1.0, done / max(1, total)), text=label)
+            if preview:
+                show_score_results(client, current)
+        except APIError as exc:
+            st.error(str(exc))
+
+    monitor()
+
+
+def show_score_results(client, job):
+    job_id = job['id']
+    st.subheader('Scoring results')
+    left, middle, right = st.columns(3)
+    left.metric('Job status', job['status'].title())
+    middle.metric('Rows scored', job['processed'])
+    right.metric('Mode', job['mode'].title())
+    if job['status'] == 'failed':
+        st.error(job.get('error') or 'Scoring failed. Check the backend logs.')
+    rows = client.request('/jobs/' + job_id + '/scores', params={'limit': 100})['scores']
+    if rows:
+        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+        if job['processed'] > 100:
+            st.caption('Showing the first 100 rows. Open Transactions and review to browse all results.')
+    elif job['status'] == 'completed':
+        st.warning('This job completed without scored rows. Check the uploaded dataset.')
 
 
 def upload_page(client):
@@ -43,10 +90,20 @@ def upload_page(client):
     model = st.selectbox('Frozen model', models)
     quantum = st.checkbox('Opt in to quantum cascade research mode', value=False)
     st.caption('Classical is the default. Quantum mode uses the saved cascade and may fall back to classical; it does not train or tune.')
-    if st.button('Score dataset'):
-        job = client.request('/score/batch', {'dataset_id': selected, 'model': model, 'mode': 'quantum' if quantum else 'classical'})
+    payload = {"dataset_id": selected, "model": model, "mode": "quantum" if quantum else "classical"}
+    keys = st.session_state.setdefault("submission_keys", {})
+    signature = json.dumps(payload, sort_keys=True)
+    if signature in keys and st.button("Start a separate scoring run"):
+        del keys[signature]
+    if st.button('Score dataset', type='primary'):
+        key = keys.setdefault(signature, uuid.uuid4().hex)
+        job = client.request('/score/batch', payload, idempotency_key=key)
         st.session_state['active_job'] = job['job_id']
-        st.success('Durable scoring job queued. Open Dashboard to monitor it.')
+        st.success(f"Scoring job {job['status']}. Retrying these inputs returns the same job.")
+    if st.session_state.get('active_job'):
+        job = client.request('/jobs/' + st.session_state['active_job'])
+        if job['dataset_id'] == selected:
+            watch_job(client, job, record['rows'], preview=True)
 
 
 def choose_job(client):
@@ -61,10 +118,10 @@ def choose_job(client):
     job = client.request('/jobs/' + identity)
     dataset = client.request('/datasets/' + job['dataset_id'])
     st.info('Data: ' + dataset['data_type'] + ' — uploader declaration, not independently verified')
-    st.write({'status': job['status'], 'processed': job['processed'], 'mode': job['mode'], 'model': job['model'], 'model_version': job['model_version']})
+    st.write({'mode': job['mode'], 'model': job['model'], 'model_version': job['model_version']})
     if job.get('error'):
         st.error(job['error'])
-    st.button('Refresh')
+    watch_job(client, job, dataset['rows'])
     return job
 
 
@@ -84,38 +141,111 @@ def dashboard(client):
     st.bar_chart(distribution, x='Score interval', y='count')
 
 
+def review_payload(action, note):
+    verdict = {
+        "Confirm alert": "fraud", "Confirm fraud": "fraud",
+        "Dismiss alert": "legitimate", "Dismiss as legitimate": "legitimate",
+    }.get(action, "uncertain")
+    status = {"Escalate": "escalated", "Resolve": "resolved", "Reopen": "open"}.get(action)
+    return {"verdict": verdict, "status": status, "note": note}
+
+
 def transactions_page(client):
     st.header('Transactions and analyst review')
     job = choose_job(client)
     if job is None:
         return
+    if message := st.session_state.pop("review_notice", None):
+        st.success(message)
+    summary = client.request("/reviews/summary")
+    st.subheader("Review summary - All jobs")
+    counts = summary["workload"]
+    columns = st.columns(3)
+    columns[0].metric("Alerts reviewed today (UTC)", summary["reviewed_today"])
+    seconds = summary["avg_review_seconds"]
+    columns[1].metric("Mean time to first review", "No reviews" if seconds is None else f"{seconds:.1f}s")
+    columns[2].metric("Outstanding alerts", counts["open"] + counts["escalated"])
+    st.caption(f"Reviewer {summary['reviewer']} - {counts['open']} open - "
+               f"{counts['escalated']} escalated - {counts['resolved']} resolved")
+    with st.expander("Alert rate by scoring day (UTC)"):
+        for day in summary["trends"]:
+            st.progress(day["alert_rate"], text=f"{day['day']} - {day['alert_rate']:.1%} of {day['scored']} scores")
+    columns = st.columns(4)
+    filters = {
+        "band": columns[0].selectbox("Risk band", ["all", "high", "medium", "low"]),
+        "route": columns[1].selectbox("Route", ["all", "quantum", "classical", "fallback"]),
+        "status": columns[2].selectbox("Case status", ["all", "open", "escalated", "resolved"]),
+        "sort": columns[3].selectbox("Sort by", ["score", "lowest", "band", "route", "status"]),
+    }
     search = st.text_input('Search transaction or client ID')
     decision = st.selectbox('Decision filter', ['all', 'review', 'legitimate'])
     low, high = st.slider('Score range', 0.0, 1.0, (0.0, 1.0))
     page = st.number_input('Page', min_value=1, value=1, step=1)
-    result = client.request('/jobs/' + job['id'] + '/transactions', params={'search': search, 'decision': decision, 'min_score': low, 'max_score': high, 'offset': (page-1)*100, 'limit': 100})
+    result = client.request('/jobs/' + job['id'] + '/transactions', params={**filters, 'search': search, 'decision': decision, 'min_score': low, 'max_score': high, 'offset': (page-1)*100, 'limit': 100})
     st.write({'matching_transactions': result['total']})
     if not result['transactions']:
         st.info('No matching scored transactions on this page.')
         return
-    st.dataframe(pd.DataFrame(result['transactions']), hide_index=True)
+    frame = pd.DataFrame(result["transactions"])
+    selection = hashlib.sha256((job["id"] + "|".join(frame.transaction_id)).encode()).hexdigest()
+    edited = st.data_editor(
+        frame.assign(Select=False), disabled=list(frame.columns), hide_index=True,
+        column_order=["Select", "score", "band", "route", "status", *[
+            c for c in frame.columns if c not in {"score", "band", "route", "status"}
+        ]], key=f"queue-{selection}-{st.session_state.get('review_revision', 0)}",
+    )
+    selected = edited.loc[edited["Select"], "transaction_id"].tolist()
+    if selected:
+        with st.form("bulk-" + selection):
+            st.subheader(f"Review {len(selected)} selected transactions")
+            action = st.selectbox("Bulk action", ["Add a note", "Confirm fraud", "Dismiss as legitimate",
+                                                  "Escalate", "Resolve", "Reopen"])
+            note = st.text_area("Shared note", max_chars=2000)
+            apply = st.form_submit_button("Apply to selection")
+        if apply:
+            if action == "Add a note" and not note.strip():
+                st.warning("Enter a shared note.")
+            else:
+                body = {"transaction_ids": selected, **review_payload(action, note)}
+                client.request(f"/jobs/{job['id']}/bulk-reviews", body)
+                st.session_state["review_notice"] = f"Saved {len(selected)} reviews."
+                st.session_state["review_revision"] = st.session_state.get("review_revision", 0) + 1
+                st.rerun()
     identity = st.selectbox('Inspect transaction', [row['transaction_id'] for row in result['transactions']])
     detail = client.request('/transactions/' + identity)
     st.json({key: detail[key] for key in ('id', 'client_id', 'features', 'uploaded_label', 'scores')})
+    st.subheader("Why this score?")
+    try:
+        explanation = client.request(
+            f"/transactions/{identity}/explanation", params={"job_id": job["id"]}
+        )
+        if explanation["available"]:
+            st.caption("Stage 1 probability minus the probability with one input zeroed. "
+                       "Effects can overlap and exclude the final quantum combination.")
+            items = explanation["top_features"]
+            if not items:
+                st.info("No individual change detected.")
+            for item in items:
+                st.progress(item["magnitude"] / items[0]["magnitude"],
+                            text=f"{item['feature']} {item['direction']} risk ({item['delta']:+.5g})")
+        else:
+            st.info(explanation["message"])
+    except APIError:
+        st.info("Explanation unavailable for this score.")
     st.subheader('Analyst review')
     st.caption('Append-only analyst opinions. Confirm/dismiss does not create or change a confirmed-outcome label. Reviewer is the authenticated server principal.')
-    with st.form('review'):
-        action = st.selectbox('Review action', ['Add a note', 'Confirm alert', 'Dismiss alert'])
+    st.caption(f"Case status: {detail['status']}")
+    with st.form("review-" + identity):
+        action = st.selectbox('Review action', ['Add a note', 'Confirm alert', 'Dismiss alert', 'Escalate', 'Resolve', 'Reopen'])
         note = st.text_area('Review note', max_chars=2000)
         submitted = st.form_submit_button('Save review')
     if submitted:
         if action == 'Add a note' and not note.strip():
             st.warning('Enter a note before saving.')
         else:
-            verdict = {'Add a note': 'uncertain', 'Confirm alert': 'fraud', 'Dismiss alert': 'legitimate'}[action]
-            client.request('/transactions/' + identity + '/reviews', {'verdict': verdict, 'note': note})
-            st.success('Review saved with server timestamp and authenticated reviewer.')
-            detail = client.request('/transactions/' + identity)
+            client.request('/transactions/' + identity + '/reviews', review_payload(action, note))
+            st.session_state["review_notice"] = "Review saved with server timestamp and authenticated reviewer."
+            st.rerun()
     st.dataframe(pd.DataFrame([{**row, 'created': timestamp(row['created'])} for row in detail['reviews']]), hide_index=True)
 
 
@@ -170,7 +300,19 @@ def export_page(client):
 
 def main():
     st.set_page_config(page_title='CodeRed research console', layout='wide')
-    st.title('CodeRed research console')
+    st.markdown('''<style>
+        .stApp {background: #f7f8fc; color: #17233b;}
+        .block-container {max-width: 1220px; padding-top: 2rem;}
+        h1, h2, h3 {color: #17233b; letter-spacing: -.025em;}
+        h1 {font-size: 2.3rem; margin-bottom: .25rem;}
+        [data-testid="stSidebar"] {background: #17233b;}
+        [data-testid="stSidebar"] * {color: #f8fafc;}
+        [data-testid="stMetric"] {background: white; border: 1px solid #e4e9f2;
+            border-radius: 12px; padding: 1rem; box-shadow: 0 3px 12px #17233b0a;}
+        div.stButton > button[kind="primary"] {background: #b42335; border-color: #b42335;}
+    </style>''', unsafe_allow_html=True)
+    st.title('CodeRed')
+    st.caption('Fraud detection research console  ·  Dataset scoring and analyst review')
     st.warning('Research prototype; not validated for operational use')
     st.caption('Data provenance is shown with each selected dataset or saved research result. No data is selected on the upload screen until a dataset is available.')
     try:

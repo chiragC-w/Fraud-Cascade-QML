@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Export cases{% endblock %}
+{% block crumb %}Export{% endblock %}
+{% block heading %}Export cases{% endblock %}
+{% block subtitle %}Download a CSV of saved decisions and review details for this workspace.{% endblock %}
+{% block action %}<a href="{% url 'export' %}">Download all cases &darr;</a>{% endblock %}
+{% block content %}
+<article>
+  <div class="row"><h2>Recent scoring batches</h2><a href="{% url 'queue' %}">Filter cases in review &rarr;</a></div>
+  <p>Exports include rows saved at download time. For a complete file, check that the batch has finished in Live batches.</p>
+  {% for job in jobs %}
+    <div class="line">
+      <div class="row"><b>{{ job.source }}</b><span class="pill">{{ job.state }} &middot; {{ job.done }} / {{ job.total }}</span></div>
+      <div class="badges">
+        {% if job.id == portal_job %}<small>Selected</small>{% endif %}
+        <a href="{% url 'batch' %}?job={{ job.id }}">{{ job.when }} &middot; {{ job.id|truncatechars:14 }}</a>
+        <a href="{% url 'queue' %}?job={{ job.id }}">Review</a>
+        {% if job.done %}<a href="{% url 'export' %}?job={{ job.id }}">Download batch CSV &darr;</a>{% endif %}
+      </div>
+    </div>
+  {% empty %}
+    <p>No batches yet. Single transactions are included in the full workspace download.</p>
+    <a href="{% url 'upload' %}">Prepare a batch &rarr;</a>
+  {% endfor %}
+</article>
+{% endblock %}

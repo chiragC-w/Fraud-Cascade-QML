@@ -1,0 +1,1 @@
+{% if staff or manual_only %}<input type="hidden" name="manual" value="yes"><p class="note warn">Staff mode · Manual rules only</p>{% else %}<label class="tick"><input type="checkbox" name="manual" value="yes" {% if integrity != "Verified" %}checked{% endif %}> Use manual rules only · No model score</label>{% endif %}

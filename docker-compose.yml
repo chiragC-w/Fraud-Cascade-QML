@@ -1,0 +1,66 @@
+x-runtime: &runtime
+  build:
+    context: .
+    target: simulator
+  entrypoint: ["python", "-m", "launcher.stack"]
+  init: true
+  user: "10001:10001"
+  read_only: true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=128m
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  stop_grace_period: 30s
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  api:
+    <<: *runtime
+    environment:
+      CODERED_RATE_LIMIT: "${CODERED_RATE_LIMIT:-60/minute}"
+    command: ["api"]
+    # The portal shares this network namespace. Only its listener is published.
+    ports:
+      - "127.0.0.1:${CODERED_PORT:-8001}:8001"
+    volumes:
+      - credentials:/app/auth
+      - explanation-cache:/app/service-data/desktop
+      - runs:/app/runs:ro
+    healthcheck:
+      test: ["CMD", "python", "-m", "launcher.stack", "check-api"]
+      interval: 10s
+      timeout: 8s
+      start_period: 60s
+      retries: 5
+  portal:
+    <<: *runtime
+    command: ["portal"]
+    network_mode: service:api
+    depends_on:
+      api:
+        condition: service_healthy
+        restart: true
+    environment:
+      DESK_PRACTICE: "1"
+      DESK_AMOUNT_LIMIT: "${DESK_AMOUNT_LIMIT:-1000}"
+      DESK_FEATURE_LIMIT: "${DESK_FEATURE_LIMIT:-4}"
+    volumes:
+      - credentials:/app/auth:ro
+      - workspace:/app/service-data/desktop
+      - runs:/app/runs:ro
+    healthcheck:
+      test: ["CMD", "python", "-m", "launcher.stack", "check-portal"]
+      interval: 10s
+      timeout: 8s
+      start_period: 15s
+      retries: 5
+
+volumes:
+  credentials:
+  explanation-cache:
+  workspace:
+  runs:
