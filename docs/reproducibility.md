@@ -48,7 +48,7 @@ The actual HTTP check starts the selected-run server on a temporary localhost po
 
 - Verification covers the documented synthetic smoke profile, not the full 50-trial/five-seed experiment or ULB data. Smoke settings use 1,000 rows, 5% simulated fraud, two folds/trials, one quantum seed, two AE epochs and 20 bootstrap resamples.
 - The root CI workflow is committed but has not been run on hosted GitHub Windows/Ubuntu runners in this session. Local verification was Windows/Python 3.13.
-- Installation requires network/package availability. Direct dependencies are pinned; transitive packages are recorded per run in `requirements.resolved.txt` rather than globally hash-locked. Exact timing and cross-platform floating-point identity are not promised.
+- Installation requires network/package availability. Current installs use the hash-pinned `requirements.txt`. Each run still records `requirements.resolved.txt`. Exact timing and cross-platform floating-point identity are not promised.
 - The legacy Dockerfile still expects separately supplied models/data; the verified reproduction/serving path is the Python command above.
 - Historical missing row-score evidence cannot be repaired retroactively. The original audit's temporal validation, diagnostics/ablation completeness, API contract, monitoring/security and real-data accuracy findings remain outside this change.
 

@@ -6,16 +6,35 @@ Scope: historical CSV ingestion and backend APIs only. No frontend, retraining, 
 
 The previous prototype had finite-value feature validation, model-manifest hashing, single inference, and Stage-1 fallback. It lacked authenticated HTTP scoring, the specified response contract, uploads/preview, durable batch jobs, SQLite records, ownership checks, reviews and an audit trail. These are now implemented with the existing pinned FastAPI/Pydantic/NumPy/pandas/joblib stack and Python standard-library SQLite/CSV/HTTP tools. No dependency was added or upgraded.
 
+## Probes, limits and reload
+
+These controls apply to Studio and the historical API. Use the actual API address for the running service. The following shell example assumes the default loopback port and a separately configured admin key.
+
+```sh
+curl -i http://127.0.0.1:8000/healthz
+curl -i http://127.0.0.1:8000/readyz
+# Pass the admin key through stdin. Disable shell tracing first.
+set +x
+printf 'X-API-Key: %s\n' "$CODERED_ADMIN_KEY" | curl -i -X POST -H @- -H 'X-Request-ID: refresh-1' http://127.0.0.1:8000/reload
+```
+
+* Public `GET /healthz` returns 200 while the server can respond. The original `/health` response remains unchanged. Public `GET /readyz` returns 200 with status `ready` or 503 without internal details. The historical API checks model availability, worker liveness, upload storage and an existing writable SQLite database, including required tables. Studio checks its selected model or runs in explicit simulator mode. Its optional SQLite explanation cache does not gate readiness.
+* Every response includes `X-Request-ID`. Supply 1 to 96 ASCII letters, digits or characters from `_.:-`, or let the server generate an ID. Use opaque IDs without secrets. Django forwards the ID to Studio. JSON access events cover successful and failed requests. See the [operator runbook](ops.md) for log collection and rotation. Error events include the ID, method, route template and status or exception class. Background worker failures include the job ID where available. The application omits payloads, keys and raw exception messages from these events.
+* `CODERED_RATE_LIMIT` defaults to `60/minute`. A positive integer means requests per minute. Suffixes `/second`, `/minute` and `/hour` are supported. Each process shares one sliding window across POST requests to `/score`, `/score/batch`, `/explain`, `/datasets` and `/reload` where available. Authenticated keys have independent quotas. Missing or invalid keys share a client-address bucket. HTTP 429 includes `Retry-After` in seconds. Portal batches wait and retry the affected row up to three times. Historical batch rows run internally. Multiple workers or replicas need a shared external limit for a deployment-wide quota.
+* Set a dedicated `CODERED_ADMIN_KEY` of at least 32 characters on the API process. Send it as `X-API-Key` to `POST /reload` with no body. Without this setting, Studio accepts its existing Studio key and the historical backend accepts its sole configured key. With multiple historical principals, reload stays disabled until a separate admin key is set. Compose generates its private Studio key in the credentials volume. Keep secrets outside images and URLs.
+* Configured runs must resolve below `runs/` and contain `complete.json`. An explicit run root selects the default. Studio serves one selected run. The historical service preloads all aliases and reports unready for an empty registry. Startup and reload verify model hashes. Probes check file identity, size and modification time to avoid rehashing large models on every poll.
+* Reload refreshes the running process's configured models. It never accepts paths from the request. Apply changed environment or volume settings by restarting or recreating the service. A successful swap returns 200. Concurrent reload returns 409. A failed load returns 503 and keeps the previous registry. Existing requests and active jobs finish against their original registry. Allow enough memory for both generations during reload. For multiple server processes, refresh each one.
+
 ## Configuration and launch
 
-Use Python 3.13 with `requirements.lock`. Set secrets in the process environment, never in source files or command arguments. `CODERED_API_KEYS` is a JSON object mapping principal names to distinct secrets of at least 32 characters. Missing/invalid configuration prevents startup. The same principal name retains access to its records when its key is rotated.
+Use Python 3.13 with `requirements.txt`. Set secrets in the process environment, never in source files or command arguments. `CODERED_API_KEYS` is a JSON object mapping principal names to distinct secrets of at least 32 characters. Missing/invalid configuration prevents startup. The same principal name retains access to its records when its key is rotated.
 
 Example PowerShell session (generates a temporary key without printing it):
 
 ```powershell
 $env:CODERED_API_KEYS = python -c "import json,secrets; print(json.dumps({'analyst':secrets.token_urlsafe(32)}))"
 $env:CODERED_MODEL_RUNS = '{"default":"ulb-20261212-resumable/stratified","temporal":"ulb-20261212-resumable/time_ordered"}'
-.venv\Scripts\python.exe -m uvicorn src.serve.api:app --host 127.0.0.1 --port 8000
+.venv\Scripts\python.exe -m uvicorn src.serve.api:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
 Requests carry `X-API-Key`. `/health` is public and returns only liveness. Data endpoints require authentication and enforce principal ownership. Do not put keys in URLs. Operator-selected `CODERED_MODEL_RUNS` aliases resolve only inside `runs/`; HTTP clients cannot submit arbitrary model paths. The older chosen-run CLI's `CODERED_RUN_ROOT` supplies the `default` model when no registry map is set.
@@ -52,7 +71,7 @@ SHA-256 covers uploaded bytes. Duplicate counts use normalized parsed numeric ro
 
 ## Registry, fallback and persistence
 
-The registry verifies the freeze marker, manifest SHA-256, every listed artifact and coverage of every loaded config/model before joblib loading. Resolved paths must stay within the selected run. The manifest hash is the model version, pinned to each queued job. Changing an alias to a different version causes the old job to fail rather than silently switch models. Loaded models are immutable in-memory snapshots for the process lifetime; restart to load another operator mapping. Hashes verify integrity, not authenticity: only load trusted operator-provided joblib files.
+The registry verifies the freeze marker, manifest SHA-256, every listed artifact and coverage of every loaded config/model before joblib loading. Resolved paths must stay within the selected run. The manifest hash is the model version, pinned to each queued job. Changing an alias to a different version causes the old job to fail rather than silently switch models. Active jobs retain their loaded model through a reload. Restart to apply changed environment variables. Hashes verify integrity, not authenticity: only load trusted operator-provided joblib files.
 
 Single and batch paths use the same scorer. It preserves the frozen cascade's float32 assignment/threshold semantics where applicable. A failed, invalid, timed-out, busy or drift-rejected quantum stage uses the Stage-1 score and Stage-1 threshold, with an audit event. A bounded quantum executor prevents unlimited timed-out tasks; a running thread cannot be forcibly cancelled, so subsequent requests fall back while it remains busy. Stage-1 failure returns an error rather than an invented score.
 
@@ -73,7 +92,7 @@ The integration verifier uses three fixed **synthetic test inputs**, compares wi
 
 - Local backend, not production certification: deploy behind TLS and infrastructure rate limits; filesystem ACLs, encryption, backup/retention, disk quotas and secret provisioning remain operator responsibilities. Default binding is localhost in documented commands.
 - SQLite is a single-host queue and audit store; it is not a distributed scheduler or tamper-evident audit ledger. Large upload transactions can temporarily delay writers. Crash-abandoned upload files can require operator cleanup.
-- API-key principals provide owner isolation, not a full organization/role system. No automated key distribution or recovery. Failed jobs require explicit resubmission; there is no cancel/retry UI.
+- API-key principals provide owner isolation, not a full organization/role system. No automated key distribution or recovery. Failed jobs require a fresh submission key. In Streamlit, select **Start a separate scoring run** before submitting again.
 - Registry hashes are not model signatures; current frozen manifests are preserved as-is. In-memory models are checked on load, not rehashed per inference.
 - Quantum timeout cannot kill an executing thread; bounded fallback protects subsequent requests, but hard isolation would require a separate process service.
 - CSV provenance is declared. Uploaded labels are not verified, and uploads do not establish new fraud accuracy. The ULB quantum stage did not outperform the primary classical controls on AP.
@@ -116,3 +135,49 @@ Runtime state may also reside in subdirectories of `service-data/`.
 See [frontend.md](frontend.md) for current verification and limitations.
 The legacy offline helper remains a cascade scorer; verification against it
 must account for the service's new explicit mode selection.
+
+### Local score explanations
+
+Authenticated analysts can request `GET /transactions/{transaction_id}/explanation`.
+The default is the most recently stored score. Supply `?job_id=...` to select a batch.
+The service uses the saved manifest version and returns `stage1`, all 30 `effects`
+and up to five nonzero `top_features` ordered by absolute change. Each top feature
+includes its name, direction, magnitude, signed delta and whether zeroing it
+changes routing band membership. A delta of +0.02 means the original Stage 1
+probability was two percentage points higher than with that input set to zero.
+Effects can overlap and exclude the quantum combiner. Zero may be an unusual input.
+
+Check `available` before rendering. A missing model or unverifiable explanation
+returns `available: false` with a message. Missing or inaccessible scores return
+404. Concurrent explanation requests beyond the two available slots return 429.
+
+### Batch retries and review operations
+
+Send an optional `Idempotency-Key` header with `POST /score/batch` (1 to 128 visible ASCII characters, no spaces). Use a random request identifier without sensitive information. The mapping persists in SQLite per authenticated owner. Repeating the dataset ID, model alias and mode returns the same job ID, original model version and current status, even after completion. Omitted mode means classical. Changing the payload returns 409. Omit the key or use a new key for an independent submission.
+
+Use `GET /jobs/{id}/transactions` to page through the queue. The default order is descending probability. Filters and sort values include the following.
+
+| Parameter | Choices |
+| --- | --- |
+| band | all, high (review decision), medium (other quantum and fallback scores), low (remaining classical scores) |
+| route | all, classical, quantum, fallback (all fallback types) |
+| status | all, open, resolved, escalated |
+| sort | score, lowest, band, route, status (escalated first) |
+
+Send a JSON body like this to `POST /jobs/{id}/bulk-reviews`.
+
+```json
+{"transaction_ids":["id1","id2"],"verdict":"uncertain","status":"escalated","note":"Second review requested"}
+```
+
+Select 1 to 500 distinct scored transaction IDs in the same job. Every review and audit entry commits together. The single review endpoint accepts the same fields except transaction IDs. Fraud and legitimate verdicts default to resolved. Use `uncertain` with a note to preserve the current status or supply an explicit status to escalate, resolve or reopen. Status follows the transaction across jobs. Existing decisive reviews imply resolution until a subsequent status change.
+
+`GET /reviews/summary` covers the authenticated owner's jobs and single scores. Workload counts distinct alerted transactions by current status. Today's count includes each alert reviewed since UTC midnight once, including notes. Mean review time measures elapsed seconds from first alert to first subsequent review, including time waiting in the queue. Daily alert rates count review decisions divided by all scores on each of the last seven scoring days, including rescoring.
+
+### Studio inference and explanation reuse
+
+Studio `POST /score` returns the Stage 1 probability from the original cascade call, before any quantum combination. The historical scoring schema is unchanged.
+
+Studio `POST /explain` checks authentication and the shared write quota before looking up `explanation_cache`. Native Studio uses the portal's workspace or practice SQLite file. Compose mounts an API-only volume at the same directory so the inference process has no access to portal cases. The table stores the model version, a SHA-256 digest of the method and validated Time, Amount and V inputs, the Stage 1 probability and the 30 effects. The client transaction ID is excluded. Bump the method identifier when changing the ablation algorithm.
+
+On a hit the service validates the effect vector and rebuilds the summary without taking an inference slot. A miss can require up to 31 model calls. Only successful computations are stored. A busy or unavailable database permits uncached inference, subject to the usual concurrency limits. A different model version always uses a separate cache entry.

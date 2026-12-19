@@ -1,0 +1,32 @@
+{% extends "base.html" %}{% block title %}Case {{ case.id }}{% endblock %}{% block crumb %}Transaction inspection{% endblock %}
+{% block heading %}Case #{{ case.id }}{% endblock %}{% block subtitle %}{{ case.source }} · {{ case.when }} · {{ case.status }}{% endblock %}
+{% block action %}{% if bank %}<a href="/bank/">Next staff check →</a>{% else %}<a href="/queue/{% if request_query %}?{{ request_query }}{% elif case.job %}?job={{ case.job }}{% endif %}">Return to queue →</a>{% endif %}{% endblock %}
+{% block content %}
+<article class="row case-meta">
+<div><small>Risk</small><span class="pill {{ case.band }}">{{ case.band }}</span></div>
+<div><small>Assignee</small>{{ case.assignee|default:"Unassigned" }}</div>
+<div><small>Created</small><code>{{ case.when }}</code></div>
+<div><small>Last updated</small><code>{{ case.updated_when }}</code></div>
+</article>
+<div class="columns"><article><div class="row"><h2>Amount · {{ case.payload.Amount|default_if_none:"Unknown" }}</h2><span class="pill {{ case.band }}">{{ case.band }}</span></div>
+{% if bank or case.route == 'manual' %}<p class="note warn">Manual / Rule Fallback — Not ML/Quantum Model Score</p>
+{% if manual.tier == "High" or case.band == "High" %}<h3 class="spaced">High · Urgent hold or escalation</h3>{% elif manual.tier == "Moderate" or case.band == "Moderate" %}<h3 class="spaced">Moderate · Verify details</h3>{% else %}<h3 class="spaced">Low · Routine verification</h3>{% endif %}
+{% for reason in manual.reasons %}<p>{{ reason }}</p>{% endfor %}<p>Use approved verification channels. A recorded disposition never changes a payment.</p>
+{% else %}<dl><dt>Final score</dt><dd>{{ case.score|floatformat:10 }}</dd><dt>Threshold</dt><dd>{{ case.result.threshold|floatformat:10 }}</dd><dt>Stage 1</dt><dd>{{ case.result.stage1|floatformat:12 }}</dd><dt>Route</dt><dd>{{ case.route }}</dd><dt>Decision</dt><dd>{{ case.result.decision }}</dd></dl>
+{% include "includes/effects.html" %}{% endif %}
+<details><summary>Technical record · {{ case.mode }}</summary><code class="hash">{{ case.payload }}</code><code class="hash">{{ case.result }}</code></details>
+{% if not bank %}<a href="/bank/{{ case.id }}/">Open staff checklist →</a>{% endif %}</article>
+<article><h2>{% if bank %}Verify one step at a time{% else %}Record review{% endif %}</h2>
+<form method="post">{% if bank %}
+<label class="tick"><input type="checkbox" name="checks" value="amount"> Amount checked against the original record</label>
+<label class="tick"><input type="checkbox" name="checks" value="timing"> Timing and activity pattern checked</label>
+<label class="tick"><input type="checkbox" name="checks" value="signals"> Unusual or missing details investigated</label>
+<label class="tick"><input type="checkbox" name="checks" value="customer"> Customer and card verification documented</label>
+<p>Marking normal leaves the case open for formal review. Hold or escalate when uncertain.</p>{% endif %}
+{% include "includes/review.html" %}</form>
+{% if case.route == 'manual' and not bank and not staff %}<form method="post">{% csrf_token %}<input type="hidden" name="key" value="{{ key }}">
+{% if not case.payload.V %}<label>Original transaction JSON · Use complete records only<textarea name="original" placeholder='{"Time": …, "Amount": …, "V": […]}' required></textarea></label>{% endif %}
+<label>Rescoring staff ID<input required name="actor"></label><button name="action" value="rescore">Run automated scoring</button></form>{% endif %}
+</article></div>
+<article><h2>Case history</h2>{% for h in case.history %}<div class="line"><b>{{ h.action }} · {{ h.actor }}</b> · {{ h.handled_by }} · {{ h.mode }} · {{ h.when }}<p>{{ h.note }}</p></div>{% endfor %}</article>
+{% endblock %}

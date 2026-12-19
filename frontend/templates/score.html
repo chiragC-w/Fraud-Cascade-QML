@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Scoring studio{% endblock %}{% block crumb %}Scoring studio{% endblock %}
+{% block heading %}Transaction scoring studio{% endblock %}
+{% block subtitle %}Choose a demo input or enter a transaction. Routing depends on the live model.{% endblock %}
+{% block content %}
+<div class="columns">
+<article><h2>Transaction input</h2>
+<div class="presets">{% for label in "1234" %}<button type="button" data-demo="{{ forloop.counter0 }}">{% cycle "Legitimate baseline" "Borderline · Quantum band" "High-risk fraud anomaly" "Input shift · Fallback" %}</button>{% endfor %}</div>
+<details><summary>Import JSON</summary><textarea aria-label="Transaction JSON" placeholder='{"Time": …, "Amount": …, "V": […]}'></textarea><input type="file" accept=".json" aria-label="Upload transaction"><button id="apply">Apply JSON</button><p id="feedback" role="status"></p></details>
+<form method="post" action="#decision" novalidate>{% csrf_token %}
+<input type="hidden" name="key" value="{{ key }}">
+<div class="fields"><label>{{ form.Time.label }}{{ form.Time }}</label><label>Amount{{ form.Amount }}</label></div>
+<details open><summary>Features · V1–V28</summary><div class="fields vectors">{% for field in features %}<label>{{ field.name }}{{ field }}</label>{% endfor %}</div></details>
+<button class="primary">Score transaction　→</button></form></article>
+<article id="decision" aria-live="polite"><h2>Decision waterfall</h2>
+{% if form.errors %}<div class="note warn" role="alert"><strong>Correct these fields and score again.</strong>
+{% for field in form %}{% if field.errors %}<p><a href="#{{ field.id_for_label }}">{{ field.name }}</a> &middot; {% if field.name == "Amount" or field.name == "Time" %}Enter a finite number of zero or more.{% else %}Enter a finite number.{% endif %}</p>{% endif %}{% endfor %}
+<a href="/score/?sample=baseline">Reset to sample values</a></div>
+{% elif rejected %}<p class="note warn" role="alert">{{ error }}</p><a href="/score/?sample=baseline">Reset to sample values</a>
+{% elif manual %}<p class="note warn">Manual rules · {{ manual.tier }} · No model score</p><a href="/bank/{{ cid }}/">Open staff checklist →</a><p>After restoring scoring, select Score transaction again or <a href="/diagnostics/">inspect diagnostics</a>.</p>{% elif result %}
+{% if demo %}<p class="note warn">Synthetic simulator · All probabilities, routes and thresholds below illustrate the workflow. No model prediction.</p>{% endif %}
+{% if cid %}<div class="badges"><a href="/queue/{{ cid }}/">Inspect case #{{ cid }}</a><a href="/bank/{{ cid }}/">Staff verification →</a></div>{% endif %}
+{% if 'fallback' in result.stage_used %}<p class="note warn">Secondary scoring unavailable. Stage 1 was retained. Open staff verification for a separate manual check.</p>{% endif %}
+{% if mismatch %}<p class="note warn">Live model differs from the selected reports or cannot be matched.</p>{% endif %}
+<div class="badges"><b class="pill {% if result.decision == 'review' %}danger{% else %}clear{% endif %}">{% if result.decision == 'review' %}FRAUD ALERT · REVIEW{% else %}LEGITIMATE{% endif %}</b>
+<b class="pill">{% if result.stage_used == 'quantum' %}QUANTUM ROUTE{% elif result.stage_used == 'classical' %}EARLY EXIT{% else %}CLASSICAL FALLBACK{% endif %}</b></div>
+<div class="gauge"><small>Fraud probability</small><strong>{{ result.score|floatformat:9 }}</strong>
+<div id="track" data-score="{{ result.score }}" data-cut="{{ result.threshold }}"><i></i><em></em></div><div class="row">0 <code>Threshold {{ result.threshold|floatformat:9 }}</code> 1</div></div>
+<ol><li>Stage 1 score <code>{{ result.stage1|floatformat:12 }}</code></li>
+<li>Band check · {% if result.in_band %}Inside{% else %}Outside{% endif %}<code>{{ result.low|floatformat:12 }} – {{ result.high|floatformat:12 }}</code></li>
+<li>{% if result.stage_used == 'quantum' %}Quantum kernel + logistic combiner{% else %}Stage 1 retained{% endif %}<code>{{ result.stage_used }}</code></li>
+<li>Final calibrated probability<code>{{ result.score|floatformat:9 }}</code></li></ol>
+<small>Scorer version · {{ result.latency_ms|floatformat:2 }} ms inference</small><code class="hash">{{ result.model_version }}</code>
+{% include "includes/effects.html" with compact=True route=result.stage_used %}
+{% else %}<div class="empty">{% include "includes/icon.html" with icon="pulse" %}<h3>Ready for a transaction</h3>Submit the form to see the probability, validation threshold and routing trace.</div>{% endif %}</article></div>
+{% endblock %}

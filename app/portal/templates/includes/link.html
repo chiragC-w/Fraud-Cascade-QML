@@ -1,0 +1,17 @@
+<a href="{% url key %}{% if key == 'batch' and portal_job %}?job={{ portal_job }}{% endif %}" {% if page == key or key == 'queue' and page == 'case' %}aria-current="page"{% endif %}>
+  {% include "includes/icon.html" %}
+  {% if key == 'overview' %}Overview &amp; demo
+  {% elif key == 'score' %}Single transaction
+  {% elif key == 'batch' %}Live batches<span id="activity" data-feed="{% url 'progress' %}" hidden></span>
+  {% elif key == 'queue' %}Transactions &amp; review
+  {% elif key == 'benchmarks' %}Model comparison
+  {% elif key == 'diagnostics' %}Circuit diagnostics
+  {% else %}{{ label }}{% endif %}
+</a>
+{% if key == 'overview' %}
+<a href="{% url 'upload' %}" {% if page == 'upload' %}aria-current="page"{% endif %}>{% include "includes/icon.html" with icon="db" %}Dataset upload</a>
+{% elif key == 'diagnostics' %}
+<a href="{% url 'exports' %}" {% if page == 'exports' %}aria-current="page"{% endif %}>
+  <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12m-5-5 5 5 5-5M4 15v6h16v-6"/></svg>Export
+</a>
+{% endif %}

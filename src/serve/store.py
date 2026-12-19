@@ -1,6 +1,7 @@
 """SQLite state with atomic score/progress commits and restart-safe job leases."""
 from contextlib import contextmanager
 import json
+import os
 from pathlib import Path
 import sqlite3
 import time
@@ -13,10 +14,24 @@ CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, owner TEXT NOT NULL, datase
 CREATE TABLE IF NOT EXISTS scores(id INTEGER PRIMARY KEY, owner TEXT NOT NULL, transaction_id TEXT NOT NULL REFERENCES transactions(id), job_id TEXT NOT NULL, model_version TEXT NOT NULL, score REAL NOT NULL, decision TEXT NOT NULL, stage_used TEXT NOT NULL, latency_ms REAL NOT NULL, created REAL NOT NULL, UNIQUE(job_id,transaction_id));
 CREATE TABLE IF NOT EXISTS reviews(id INTEGER PRIMARY KEY, owner TEXT NOT NULL, transaction_id TEXT NOT NULL REFERENCES transactions(id), verdict TEXT NOT NULL, note TEXT NOT NULL, created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS audit_log(id INTEGER PRIMARY KEY, owner TEXT NOT NULL, action TEXT NOT NULL, entity TEXT, detail TEXT NOT NULL, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS batch_keys(
+ owner TEXT NOT NULL, key TEXT NOT NULL, job_id TEXT NOT NULL REFERENCES jobs(id),
+ PRIMARY KEY(owner,key));
+CREATE INDEX IF NOT EXISTS review_history ON reviews(owner,transaction_id,id);
 CREATE INDEX IF NOT EXISTS transaction_dataset ON transactions(dataset_id,row_number);
+CREATE INDEX IF NOT EXISTS alert_history ON scores(owner,decision,transaction_id,created);
 CREATE INDEX IF NOT EXISTS score_job ON scores(job_id,id);
 CREATE INDEX IF NOT EXISTS audit_owner ON audit_log(owner,id);
 '''
+
+
+# Old verdicts imply resolution. Legacy notes leave the preceding state intact.
+CASE_STATUS = """COALESCE((
+    SELECT COALESCE(r.status,'resolved') FROM reviews r
+    WHERE r.owner=t.owner AND r.transaction_id=t.id
+      AND (r.status IS NOT NULL OR r.verdict!='uncertain')
+    ORDER BY r.id DESC LIMIT 1
+),'open')"""
 
 
 class Store:
@@ -30,7 +45,24 @@ class Store:
                 db.execute("ALTER TABLE jobs ADD COLUMN mode TEXT NOT NULL DEFAULT 'quantum'")
             if 'mode' not in {r['name'] for r in db.execute('PRAGMA table_info(scores)')}:
                 db.execute("ALTER TABLE scores ADD COLUMN mode TEXT NOT NULL DEFAULT 'quantum'")
-            db.execute('PRAGMA user_version=2')
+            if 'status' not in {r['name'] for r in db.execute('PRAGMA table_info(reviews)')}:
+                db.execute("ALTER TABLE reviews ADD COLUMN status TEXT")
+            db.execute('PRAGMA user_version=3')
+
+    def check_ready(self):
+        # Never recreate a missing database during a probe or wait behind long writes.
+        uploads = self.path.parent / "uploads"
+        if not os.access(self.path.parent, os.W_OK | os.X_OK) or (
+            uploads.exists() and (not uploads.is_dir() or not os.access(uploads, os.W_OK | os.X_OK))
+        ):
+            raise OSError("Storage unavailable")
+        db = sqlite3.connect(self.path.resolve().as_uri() + "?mode=rw", uri=True, timeout=1)
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            for table in ("jobs", "scores", "datasets", "transactions", "reviews", "audit_log"):
+                db.execute(f"SELECT id FROM {table} LIMIT 0")  # Only internal SQL fragments, values bound separately.  # nosec B608
+        finally:
+            db.close()
 
     @contextmanager
     def connect(self):
@@ -55,18 +87,67 @@ class Store:
         if table not in {'datasets','jobs','transactions'}:
             raise ValueError('Invalid table')
         with self.connect() as db:
-            row = db.execute(f'SELECT * FROM {table} WHERE id=? AND owner=?',(entity,owner)).fetchone()
+            row = db.execute(f'SELECT * FROM {table} WHERE id=? AND owner=?',(entity,owner)).fetchone()  # Only internal SQL fragments, values bound separately.  # nosec B608
             return dict(row) if row else None
 
-    def enqueue(self, owner, dataset, model, version, mode='classical'):
+    @staticmethod
+    def replay(db, owner, key, dataset, model, mode):
+        row = db.execute(
+            """SELECT j.* FROM batch_keys k JOIN jobs j ON j.id=k.job_id
+               WHERE k.owner=? AND k.key=? AND j.owner=k.owner""", (owner, key)
+        ).fetchone()
+        if row and (row["dataset_id"], row["model"], row["mode"]) != (dataset, model, mode):
+            raise ValueError("Idempotency key already used for another request")
+        return row["id"] if row else None
+
+    def enqueue(self, owner, dataset, model, version, mode='classical', key=None):
         job = uuid.uuid4().hex
         with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if key:
+                existing = self.replay(db, owner, key, dataset, model, mode)
+                if existing:
+                    return existing
             if not db.execute('SELECT 1 FROM datasets WHERE id=? AND owner=?',(dataset,owner)).fetchone():
                 raise KeyError('Dataset not found')
             db.execute('INSERT INTO jobs(id,owner,dataset_id,model,model_version,status,created,mode) VALUES(?,?,?,?,?,?,?,?)',
                        (job,owner,dataset,model,version,'queued',time.time(),mode))
+            if key:
+                db.execute("INSERT INTO batch_keys VALUES(?,?,?)", (owner, key, job))
             self.audit(db,owner,'job_queued',job)
         return job
+
+    def review(self, owner, ids, body, job=None):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if job is not None and not db.execute(
+                "SELECT 1 FROM jobs WHERE owner=? AND id=?", (owner, job)
+            ).fetchone():
+                raise KeyError
+            now = time.time()
+            reviews = []
+            for identity in ids:
+                if job is not None and not db.execute(
+                    "SELECT 1 FROM scores WHERE owner=? AND job_id=? AND transaction_id=?",
+                    (owner, job, identity),
+                ).fetchone():
+                    raise KeyError
+                row = db.execute(
+                    f"SELECT {CASE_STATUS} FROM transactions t WHERE t.owner=? AND t.id=?",  # Only internal SQL fragments, values bound separately.  # nosec B608
+                    (owner, identity),
+                ).fetchone()
+                if not row:
+                    raise KeyError
+                status = body.status or ("resolved" if body.verdict != "uncertain" else row[0])
+                cursor = db.execute(
+                    """INSERT INTO reviews(owner,transaction_id,verdict,note,created,status)
+                       VALUES(?,?,?,?,?,?)""",
+                    (owner, identity, body.verdict, body.note, now, status),
+                )
+                self.audit(db, owner, "review_created", identity,
+                           {"review_id": cursor.lastrowid, "status": status, "job": job})
+                reviews.append(cursor.lastrowid)
+            return reviews
 
     def claim(self):
         with self.connect() as db:

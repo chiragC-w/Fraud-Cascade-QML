@@ -11,6 +11,7 @@ import pandas as pd
 import yaml
 
 from src.common import sha256
+from src.serve.runtime import report
 from src.baselines.train import _score
 from src.data.prepare import SCHEMA, features
 from src.hybrid.cascade import probability
@@ -30,9 +31,15 @@ class FrozenModel:
             raise ValueError('Run is incomplete')
         self.settings = manifest['frozen_thresholds']
         artifacts = manifest['artifacts']
+        self.files = {path: self.signature(path) for path in (
+            manifest_path, root/'complete.json', root/'reports/freeze_marker.json'
+        )}
         for relative, digest in artifacts.items():
             path = (root/relative).resolve()
-            if not path.is_relative_to(root) or sha256(path) != digest:
+            if not path.is_relative_to(root):
+                raise ValueError('Artifact outside run')
+            self.files[root/relative] = self.signature(path)
+            if sha256(path) != digest:
                 raise ValueError('Frozen artifact hash mismatch')
         def required(relative):
             path = (root/relative).resolve()
@@ -46,12 +53,23 @@ class FrozenModel:
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='quantum')
         self.quantum_slot = threading.BoundedSemaphore(1)
 
+    @staticmethod
+    def signature(path):
+        stat = path.stat()
+        return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
+
+    def check_artifacts(self):
+        # Readiness checks metadata. Startup and reload hash the entire manifest.
+        for path, expected in self.files.items():
+            if self.signature(path) != expected:
+                raise ValueError("Frozen artifact changed")
+
     def quantum_probability(self, X):
         model = self.quantum
         raw = quadratic_scores(model['reducer'].transform(X), model, self.cfg['quantum']['chunk_rows'])
         return probability(model['calibrator'], raw)
 
-    def score(self, transaction, mode='classical'):
+    def score(self, transaction, mode='classical', *, include_stage1=False):
         if mode not in {'classical', 'quantum'}:
             raise ValueError('Unknown scoring mode')
         started = time.perf_counter()
@@ -78,7 +96,8 @@ class FrozenModel:
                         self.quantum_slot.release()
                 try:
                     future = self.executor.submit(quantum_call)
-                except Exception:
+                except Exception as exc:
+                    report("quantum_submission_failed", exc)
                     self.quantum_slot.release()
                     future = None
                 try:
@@ -93,15 +112,19 @@ class FrozenModel:
                     if not np.isfinite(value) or not 0 <= value <= 1:
                         raise ValueError('Invalid combined probability')
                     route = 'quantum'
-                except Exception:
+                except Exception as exc:
+                    report("quantum_fallback", exc)
                     value, route = stage_score, 'quantum_fallback'
             if 'fallback' in route:
                 events.append(route)
         threshold_set = self.settings['stage1_thresholds'] if mode == 'classical' or 'fallback' in route else band['thresholds']
         threshold = threshold_set[self.settings['deployment_threshold_strategy']]
-        return {'score': value, 'decision': 'review' if np.asarray([value], dtype=stage_values.dtype)[0] >= threshold else 'legitimate',
+        result = {'score': value, 'decision': 'review' if np.asarray([value], dtype=stage_values.dtype)[0] >= threshold else 'legitimate',
                 'stage_used': route, 'model_version': self.version,
-                'latency_ms': (time.perf_counter()-started)*1000}, events
+                'latency_ms': (time.perf_counter()-started)*1000}
+        if include_stage1:
+            result['stage1'] = stage_score
+        return result, events
 
     def close(self):
         self.executor.shutdown(wait=False, cancel_futures=True)

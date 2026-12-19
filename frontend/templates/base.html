@@ -1,0 +1,43 @@
+{% load static %}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% if page != "overview" %}{% block title %}{% endblock %} · {% endif %}credit card fraud detection run</title>
+<link rel="icon" type="image/svg+xml" href="{% static 'portal.svg' %}">
+<link rel="stylesheet" href="{% static 'studio.css' %}">
+<script defer src="{% static 'studio.js' %}"></script></head>
+<body>
+<aside>
+<div class="brand"><svg width="36" height="40" viewBox="0 0 36 40" fill="none" stroke="#9e98ff" stroke-width="3"><path d="M18 2 33 10V26L18 37 3 26V10Z"/><path stroke="white" d="M10 23 16 14 21 23 26 16"/></svg><div>credit card fraud detection run</div></div>
+<nav><small>Workspace</small>
+{% include "includes/link.html" with key="overview" icon="grid" label="Overview" %}
+{% include "includes/link.html" with key="score" icon="pulse" label="Scoring studio" %}
+{% include "includes/link.html" with key="batch" icon="route" label="Batch monitor" %}
+{% include "includes/link.html" with key="queue" icon="check" label="Review queue" %}
+{% include "includes/link.html" with key="bank" icon="lock" label="Bank staff desk" %}
+{% include "includes/link.html" with key="dataset" icon="db" label="ULB assessment" %}
+{% include "includes/link.html" with key="benchmarks" icon="chart" label="Benchmarks" %}
+{% include "includes/link.html" with key="diagnostics" icon="atom" label="Kernel & audit" %}
+</nav>
+<footer><small>Active reports</small><strong>{{ run }}</strong><p>Research use only</p></footer>
+</aside>
+<main>
+<header><div>Risk engineering <span>/</span> <b>{% block crumb %}Overview{% endblock %}</b></div><code>{% include "includes/icon.html" with icon="lock" %} Read-only reports</code></header>
+<section>
+<div class="intro"><div><h1>{% block heading %}System overview{% endblock %}</h1><p>{% block subtitle %}Monitor inference readiness and trace the frozen decision pipeline.{% endblock %}</p></div>{% block action %}{% endblock %}</div>
+<div class="banner {% if 'SYNTHETIC' in kind or not kind %}warn{% endif %}">{% include "includes/icon.html" with icon="db" %}<b>Report provenance</b><span>{% if 'SYNTHETIC' in kind %}Demo / Synthetic Data · {% if demo %}Simulator{% else %}Frozen synthetic model{% endif %}{% elif 'ULB' in kind %}Real ULB Data · {{ kind }}{% else %}{{ kind|default:"Unavailable · Check results.json" }}{% endif %}</span><code>{{ data.split_method|default:run }}</code></div>
+{% if 'SYNTHETIC' in kind and not demo %}
+<div class="note warn"><strong>Demo mode — synthetic data. Upload your own CSV for real scoring.</strong>
+<a href="/batch/">Upload CSV</a> &middot; Uploaded rows use the synthetic-trained model. Research use only.</div>
+{% elif demo %}<div class="note warn">Synthetic simulator &middot; Uploaded transactions receive illustrative scores. Run setup to enable trained scoring.</div>{% endif %}
+<div class="row provenance"><span>{% if practice %}Practice workspace · {% endif %}Reports · {{ run }} · {% if demo %}Frozen hashes unchecked{% else %}SHA-256 {% if integrity == "Verified" %}Verified{% else %}unverified{% endif %}{% endif %}</span>
+<b>{% if staff %}Staff mode · Automation paused for new submissions{% elif not online %}Automation offline · Use manual checks{% elif integrity != 'Verified' %}Automation unavailable{% elif demo %}Synthetic simulator · No ML or quantum computation{% else %}Frozen scoring ready{% endif %}</b>
+<a href="/bank/">Manual verification →</a></div>
+{% if not online or integrity != "Verified" %}
+<div class="note warn" role="status" id="service-issue">
+{% if integrity == "Run mismatch" %}Run mismatch. Select the same run for Django and FastAPI in CODERED_MODEL_RUNS and restart both services.{% else %}{{ integrity }}{% endif %}
+<div class="badges"><a href="/">Recheck service</a><a href="/diagnostics/">Inspect diagnostics</a><a href="/bank/">Use manual checks</a></div></div>
+{% endif %}
+{% if error and error != integrity and not rejected %}<div class="note warn" role="alert">{{ error }}</div>{% endif %}
+{% if notice %}<div class="note clear" role="status">{{ notice }}</div>{% endif %}
+{% block content %}{% endblock %}
+<script defer src="{% static 'desk.js' %}"></script>
+</section></main></body></html>

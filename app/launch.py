@@ -1,23 +1,43 @@
-"""Launch both local services using inherited environment credentials; no make required."""
+"""Open the managed Django portal. Use --legacy for the standalone Streamlit console."""
 import argparse
 import os
 import subprocess
 import sys
 import time
 import uuid
+from pathlib import Path
+from urllib.parse import urlsplit
 
-from app.client import Client, APIError
-from src.common import SOURCE_ROOT
+from src.local_config import load_env
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--api-port', type=int, default=8000)
-    parser.add_argument('--ui-port', type=int, default=8501)
+    parser.add_argument('--legacy', action='store_true')
+    parser.add_argument('--api-port', type=int)
+    parser.add_argument('--ui-port', type=int)
     args = parser.parse_args()
+    load_env()
+    if not args.legacy:
+        if args.api_port is not None or args.ui_port is not None:
+            parser.error("Custom console ports require --legacy. The portal allocates ports automatically.")
+        launcher = Path(__file__).resolve().parents[1] / "run_desktop.py"
+        raise SystemExit(subprocess.call([sys.executable, str(launcher), "start"]))
+
+    from app.client import APIError, Client
+    from src.common import SOURCE_ROOT
+
+    if args.api_port is None:
+        endpoint = urlsplit(os.environ['CODERED_API_URL'])
+        if endpoint.scheme != 'http' or endpoint.hostname not in ('127.0.0.1', 'localhost'):
+            parser.error('The legacy launcher starts a local HTTP server. For an external API, run the Streamlit client directly.')
+        args.api_port = endpoint.port or 8000
+    else:
+        os.environ['CODERED_API_URL'] = f'http://127.0.0.1:{args.api_port}'
+    if args.ui_port is None:
+        args.ui_port = 8501
     if not all(1 <= port <= 65535 for port in (args.api_port, args.ui_port)) or args.api_port == args.ui_port:
         parser.error('Choose two distinct valid ports')
-    os.environ['CODERED_API_URL'] = f'http://127.0.0.1:{args.api_port}'
     try:
         Client()
     except APIError as exc:
@@ -47,7 +67,7 @@ def main():
         for process in processes:
             if process.poll() is None:
                 if os.name == 'nt':
-                    subprocess.run(['taskkill','/PID',str(process.pid),'/T','/F'],capture_output=True)
+                    subprocess.run(['taskkill','/PID',str(process.pid),'/T','/F'],capture_output=True,check=False)
                 else:
                     process.terminate()
                 process.wait(timeout=20)

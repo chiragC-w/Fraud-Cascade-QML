@@ -22,3 +22,9 @@ class Review(BaseModel):
     model_config = ConfigDict(extra='forbid')
     verdict: Literal['fraud', 'legitimate', 'uncertain']
     note: str = Field(default='', max_length=2000)
+
+    status: Literal["open", "resolved", "escalated"] | None = None
+
+
+class BulkReview(Review):
+    transaction_ids: list[str] = Field(min_length=1, max_length=500)

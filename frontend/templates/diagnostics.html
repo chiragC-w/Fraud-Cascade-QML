@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% load static %}
+{% block title %}Kernel & audit{% endblock %}{% block crumb %}Kernel & audit{% endblock %}
+{% block heading %}Quantum kernel & audit{% endblock %}
+{% block subtitle %}Inspect feature compression, circuit diagnostics and saved evaluation records.{% endblock %}
+{% block content %}
+<div class="columns"><article><h2>Selected feature compression</h2>
+{% if selection %}<dl><dt>Reducer</dt><dd>{{ selection.method|upper }}</dd><dt>Dimensions</dt><dd>{{ selection.k }}</dd><dt>Gamma</dt><dd>{{ selection.gamma }}</dd><dt>Regularization C</dt><dd>{{ selection.C }}</dd><dt>Backend</dt><dd>{{ selection.backend }}</dd></dl>{% else %}No selection report.{% endif %}</article>
+{% include "includes/plot.html" with title="PCA · Explained variance" id="variance" available=variance %}</div>
+<article><h2>Shallow ZZ feature map · Default circuit</h2>
+{% with zz=stats.circuits.zz_default %}{% if zz %}<div class="note">{{ zz.qubits }} qubits　·　Depth {{ zz.depth }}　·　{{ zz.two_qubit_gates }} two-qubit gates　·　{% for gate,n in zz.operations.items %}{{ gate|upper }} × {{ n }}　{% endfor %}</div>{% endif %}{% endwith %}
+{% if circuit %}<pre>{{ circuit }}</pre>{% else %}<p>No saved circuit diagram for this run.</p>{% endif %}</article>
+<article><h2>Quantum kernel similarity</h2>
+{% if matrix %}<div id="matrix" class="scroll"></div>{{ matrix|json_script:"cells" }}{% else %}<p class="note">No kernel_matrix.json saved for this run.</p>{% endif %}</article>
+<article><h2>Audit & evaluation logs</h2><div class="fields"><select id="source" aria-label="Record">{% for file in logs %}<option>{{ file }}</option>{% endfor %}</select><input type="search" id="filter" aria-label="Filter lines" placeholder="Filter lines…"></div><pre id="log"></pre></article>
+{{ logs|json_script:"records" }}{{ variance|json_script:"ratios" }}
+<script defer src="{% static 'chart.js' %}"></script><script defer src="{% static 'plots.js' %}"></script>
+{% endblock %}

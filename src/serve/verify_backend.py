@@ -43,7 +43,7 @@ def main():
             data=body if isinstance(body,bytes) else json.dumps(body).encode() if body is not None else None
             headers={'Content-Type':content_type}
             if authorized:headers['X-API-Key']=key
-            with urlopen(Request(base+path,data=data,headers=headers),timeout=30) as response:
+            with urlopen(Request(base+path,data=data,headers=headers),timeout=30) as response:  # Verification uses the local loopback server.  # nosec B310
                 return json.load(response)
         def stop(process):
             if process.poll() is None:

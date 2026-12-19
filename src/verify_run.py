@@ -56,7 +56,7 @@ def main():
     try:
         for _ in range(100):
             try:
-                with urlopen(f"http://127.0.0.1:{port}/health", timeout=1) as response:
+                with urlopen(f"http://127.0.0.1:{port}/health", timeout=1) as response:  # Verification uses the local loopback server.  # nosec B310
                     assert json.load(response)["status"] == "ok"
                 break
             except URLError:
@@ -67,7 +67,7 @@ def main():
             raise RuntimeError("Server did not become ready")
         req = Request(f"http://127.0.0.1:{port}/score?mode=quantum", data=json.dumps(payload).encode(),
                       headers={"Content-Type": "application/json", "X-API-Key": key})
-        with urlopen(req, timeout=20) as response:
+        with urlopen(req, timeout=20) as response:  # Verification uses the local loopback server.  # nosec B310
             actual = json.load(response)
         assert abs(actual["score"] - expected["fraud_probability"]) < 1e-12
         assert (actual["decision"] == "review") == expected["alert"]

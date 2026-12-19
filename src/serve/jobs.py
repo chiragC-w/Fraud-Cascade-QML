@@ -1,6 +1,8 @@
 """Durable SQLite queue; restart resumes after last committed transaction."""
 import json
 import threading
+from contextlib import nullcontext
+from src.serve.runtime import Registries, report
 from src.serve.schemas import Transaction
 
 
@@ -11,8 +13,13 @@ class Worker:
         self.thread = threading.Thread(target=self.loop,daemon=True,name='scoring-jobs')
 
     def process(self, job):
+        lease = self.registry.borrow() if isinstance(self.registry, Registries) else nullcontext(self.registry)
+        with lease as registry:
+            self._process(job, registry)
+
+    def _process(self, job, registry):
         try:
-            model = self.registry.get(job['model'])
+            model = registry.get(job['model'])
             if model.version != job['model_version']:
                 raise ValueError('Queued model version changed')
             while not self.stop.is_set():
@@ -24,7 +31,8 @@ class Worker:
                 if not self.store.commit_row(job,row,result,events):
                     return
             self.store.release(job)
-        except Exception:
+        except Exception as exc:
+            report("job_failed", exc, job_id=job["id"])
             self.store.finish(job,'failed','Scoring failed; inspect model configuration and integrity')
 
     def loop(self):
@@ -35,7 +43,8 @@ class Worker:
                     self.process(job)
                 else:
                     self.stop.wait(.2)
-            except Exception:
+            except Exception as exc:
+                report("worker_failed", exc)
                 self.stop.wait(1)
 
     def start(self):

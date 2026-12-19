@@ -1,0 +1,39 @@
+{% extends "base.html" %}{% block title %}Review queue{% endblock %}{% block crumb %}Review queue{% endblock %}
+{% block heading %}Analyst review queue{% endblock %}{% block subtitle %}Highest score first. Manual checks have no probability. Review decisions never change payments.{% endblock %}
+{% block action %}<a class="primary" href="/queue/export/?{{ query }}">Export matches ↓</a>{% endblock %}
+{% block content %}
+{% if filters.job %}<div class="row"><a href="/batch/?job={{ filters.job|urlencode }}">Back to batch monitor</a><a href="/queue/">Show all cases</a></div>{% endif %}
+<article><h2>Review summary &middot; All cases</h2>
+<div class="row">
+<div><small>Alerts reviewed today (UTC)</small><h2>{{ metrics.reviewed_today }}</h2></div>
+<div><small>Mean time to first alert review</small><h2>{% if metrics.avg_review_seconds != None %}{{ metrics.avg_review_seconds|floatformat:1 }}s{% else %}&mdash;{% endif %}</h2></div>
+<div><small>Cases · All sources</small><h2>{{ metrics.volume }}</h2></div>
+<div><small>Closed</small><h2>{{ metrics.closed|default:0 }}</h2></div>
+<div><small>Alerts / scored</small><h2>{% if metrics.scored %}{{ metrics.alerts_pct|floatformat:1 }}%{% else %}—{% endif %}</h2></div>
+<div><small>Confirmed / closed</small><h2>{% if metrics.closed %}{{ metrics.confirmed_pct|floatformat:1 }}%{% else %}—{% endif %}</h2></div>
+<div><small>Mean time to close</small><h2>{% if metrics.closed %}{{ metrics.seconds|floatformat:1 }}s{% else %}—{% endif %}</h2></div></div>
+<details><summary>Reviewer workload &middot; Open and escalated</summary>
+{% for row in metrics.workload %}<div class="row line"><b>{{ row.assignee|default:"Unassigned" }}</b><span>{{ row.pending }} outstanding &middot; {{ row.escalated }} escalated</span></div>
+{% empty %}<p>No outstanding cases</p>{% endfor %}</details>
+<details><summary>Alert rate by case creation day &middot; UTC</summary>
+{% for row in metrics.rates %}<div class="row line">{{ row.day }} <progress aria-label="Alert rate" max="100" value="{{ row.pct|stringformat:'.6f' }}"></progress><b>{{ row.pct|floatformat:1 }}% of {{ row.scored }} scored</b></div>
+{% empty %}<p>No scored cases</p>{% endfor %}</details>
+{% if metrics.trends %}<details><summary>Review activity · UTC</summary>{% for row in metrics.trends %}<div class="row line">{{ row.day }} <b>{{ row.actions }} actions</b></div>{% endfor %}</details>{% endif %}</article>
+<article><form class="filters" method="get">
+{% if filters.job %}<input type="hidden" name="job" value="{{ filters.job }}">{% endif %}
+<label>Risk<select name="band"><option value="">All</option><option>High</option><option>Moderate</option><option>Low</option></select></label>
+<label>Route<select name="route"><option value="">All</option><option>classical</option><option>quantum</option><option value="fallback">All fallbacks</option><option>drift_fallback</option><option>quantum_fallback</option><option>quantum_busy_fallback</option><option>manual</option></select></label>
+<label>Status<select name="status"><option value="">All</option><option>open</option><option>escalated</option><option>confirmed_fraud</option><option>dismissed</option><option value="resolved">All resolved</option></select></label>
+<label>Assignee<input name="assignee" value="{{ filters.assignee }}"></label>
+<label>Min probability<input name="min_score" type="number" step="any" min="0" max="1" placeholder="0" value="{{ filters.min_score }}"></label>
+<label>Max probability<input name="max_score" type="number" step="any" min="0" max="1" placeholder="1" value="{{ filters.max_score }}"></label>
+<label>Sort<select name="sort"><option value="">Highest probability</option><option value="lowest">Lowest probability</option><option value="urgent">Highest risk</option><option value="route">Route</option><option value="status">Status (escalated first)</option><option value="updated">Last updated</option><option value="recent">Newest</option><option value="oldest">Oldest</option></select></label>
+<button>Filter</button><a href="/queue/">Reset</a></form>
+<form method="post" id="triage">
+<div class="row spaced"><small>Probability filters exclude manual checks</small>{% if not staff and cases %}<a href="#review-actions" id="selection" aria-live="polite">0 selected</a>{% endif %}</div>
+<div class="scroll"><table><thead><tr><th><input type="checkbox" id="all" aria-label="Select page"></th><th>Case</th><th>Source</th><th>Risk</th><th>Score</th><th>Route</th><th>State</th><th>Assignee</th><th>Updated</th></tr></thead>
+<tbody>{% for case in cases %}<tr><td><input type="checkbox" name="ids" value="{{ case.id }}" aria-label="Select {{ case.id }}"></td><td><a href="/queue/{{ case.id }}/{% if query or offset %}?{{ query }}&amp;offset={{ offset }}{% endif %}">#{{ case.id }}</a></td><td>{{ case.source }}{% if case.pos %} · {{ case.pos }}{% endif %}</td><td><span class="pill {{ case.band }}">{{ case.band }}</span></td><td>{{ case.score|floatformat:7|default:"—" }}</td><td>{{ case.route }}</td><td>{{ case.status }}</td><td>{{ case.assignee|default:"Unassigned" }}</td><td><code>{{ case.updated_when }}</code></td></tr>
+{% empty %}<tr><td colspan="9">No matching cases. <a href="/batch/">Start a batch →</a></td></tr>{% endfor %}</tbody></table></div>
+<div class="row">{% if offset %}<a href="?{{ query }}&offset={{ previous }}">← Previous</a>{% endif %}{% if more %}<a href="?{{ query }}&offset={{ more }}">Next page →</a>{% endif %}</div>
+{% if staff %}<p class="note">Open one case at a time for staff verification. Return to analyst mode for bulk review.</p>{% elif cases %}<h3 class="spaced" id="review-actions">Review selected cases</h3><p id="bulk-summary" role="status">Select rows above to apply a shared action and note.</p>{% include "includes/review.html" %}{% endif %}</form></article>
+{% endblock %}

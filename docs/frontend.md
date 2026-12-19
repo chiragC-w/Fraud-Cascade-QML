@@ -10,7 +10,7 @@ The console needed dataset upload/validation/preview, durable scoring, owner-sco
 
 ## Launch on Windows without make
 
-Run all commands from `C:\Users\chira\OneDrive\Desktop\credit-codered-work` with the existing environment installed from `requirements.lock`. Set credentials through your shell/secret manager, never a source file. For a local temporary principal, this PowerShell assignment generates a key without displaying it:
+Run all commands from `C:\Users\chira\OneDrive\Desktop\credit-codered-work` with the existing environment installed from `requirements.txt`. Set credentials through your shell/secret manager, never a source file. For a local temporary principal, this PowerShell assignment generates a key without displaying it:
 
 ```powershell
 $env:CODERED_API_KEYS = & .venv\Scripts\python.exe -c "import json,secrets; print(json.dumps({'analyst':secrets.token_urlsafe(32)}))"

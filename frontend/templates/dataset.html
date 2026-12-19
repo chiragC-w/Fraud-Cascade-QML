@@ -1,0 +1,37 @@
+{% extends "base.html" %}{% load static %}
+{% block title %}ULB assessment{% endblock %}{% block crumb %}ULB assessment{% endblock %}
+{% block heading %}ULB dataset assessment{% endblock %}{% block subtitle %}Validate the registered local file, inspect its distribution and compare saved evaluation evidence.{% endblock %}
+{% block content %}
+<article><div class="row"><h2>Readiness</h2><span class="pill">Python {{ doctor.python }}</span></div>
+<dl><dt>Desktop dependencies</dt><dd>{% if doctor.env %}Environment active{% else %}Run desktop doctor{% endif %}</dd>
+<dt>Inference environment</dt><dd>{% if doctor.inference %}Present{% else %}Install requirements.lock for ULB{% endif %}</dd>
+<dt>Service credential</dt><dd>{% if doctor.key %}Configured{% else %}Use desktop start{% endif %}</dd>
+<dt>data/raw/creditcard.csv</dt><dd>{% if doctor.csv %}Present · Verify below{% else %}Missing · Supply original ULB file{% endif %}</dd></dl>
+<p>Completed runs · {% for name in doctor.split_runs %}<code>{{ name }}</code> {% empty %}None. See README for the isolated benchmark procedure.{% endfor %}</p>
+<p>Check both stratified and time-ordered evidence separately. Only the active run is displayed.</p>
+<div class="badges"><form action="/batch/" method="post">{% csrf_token %}<button class="primary" name="kind" value="assess">Validate & analyze file</button></form>
+{% if last %}<a href="/batch/?job={{ last.id }}">Last scan · {{ last.state }} →</a>{% endif %}</div>
+{% if info.error %}<p class="note warn">{{ info.error }}</p>{% endif %}</article>
+{% if info.sha %}<article><h2>Real ULB dataset · Verified at scan time</h2><p>{{ last.when }} · Raw rows including duplicates</p>
+<code class="hash">SHA-256 · {{ info.sha }}</code>
+<div class="row spaced"><b>{{ info.rows }} rows × {{ info.columns }}</b><span>{{ info.missing }} missing values</span><span>{{ info.duplicates }} exact duplicates</span><b>{{ info.rate|floatformat:4 }}% fraud</b></div><p>Ready for log1p amount and cyclic elapsed time. Hours measure time from the first transaction.</p></article>
+<div class="columns">
+{% include "includes/plot.html" with title="Class counts · Log axis" id="classes" available=info.classes %}
+{% include "includes/plot.html" with title="Amount · Bin lower bounds" id="raw" available=info.raw %}
+{% include "includes/plot.html" with title="log1p(Amount) · Bin lower bounds" id="logAmount" available=info.log %}
+{% include "includes/plot.html" with title="Elapsed hours · Four-hour bins" id="hours" available=info.hours %}
+{% include "includes/plot.html" with title="24-hour cycle · Two-hour bins" id="cycle" available=info.cycle %}
+<article><h2>Signal drift</h2><p>First half minus second half mean, divided by overall standard deviation.</p><div class="scroll drift"><table><tr><th>Signal</th><th>Mean</th><th>SD</th><th>Shift</th></tr>{% for row in info.features %}<tr><td>{{ row.0 }}</td><td>{{ row.1|floatformat:5 }}</td><td>{{ row.2|floatformat:5 }}</td><td>{{ row.3|floatformat:5 }}</td></tr>{% endfor %}</table></div></article>
+</div>
+{{ info|json_script:"eda" }}<script defer src="{% static 'chart.js' %}"></script>{% endif %}
+<article><h2>Assessment evidence</h2>
+{% if info.blocker %}<p class="note warn">{{ info.blocker }}</p>{% endif %}
+{% if info.assessment %}<p>Frozen ULB evidence verified during scan · {{ info.assessment.routed }} of {{ info.assessment.rows }} test rows entered the quantum band.</p>
+<code class="hash">{{ info.assessment.version }}</code>
+<div class="scroll"><table><tr><th>Model</th><th>AP</th><th>Recall</th><th>Precision</th><th>False alarm rate</th><th>Cost</th></tr>
+{% for row in info.assessment.metrics %}<tr><td>{{ row.0 }}</td>{% for n in row|slice:"1:" %}<td>{{ n|floatformat:6 }}</td>{% endfor %}</tr>{% endfor %}</table></div>{% endif %}
+{% if 'ULB' in kind %}<p>Frozen test metrics and operating points are separate from exploratory slice scoring. No holdout evaluation will run.</p>
+<div class="badges"><a href="/benchmarks/">View PR, precision, recall, false alarms and cost →</a></div>
+<form method="post" action="/batch/">{% csrf_token %}<div class="fields"><label>Start row (zero-based)<input name="start" type="number" min="0" max="284806" value="0"></label><label>Rows<input type="number" name="count" min="1" max="5000" value="40"></label></div>{% include "includes/manual.html" %}<button class="spaced" name="kind" value="slice">Score verified slice →</button></form>
+{% else %}<p class="note warn">ULB scoring and evaluation metrics require a completed ULB run. Restart with --run and a listed run ID. Synthetic reports cannot establish ULB performance.</p>{% endif %}</article>
+{% endblock %}

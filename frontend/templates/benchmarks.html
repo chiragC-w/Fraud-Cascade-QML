@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% load static %}
+{% block title %}Benchmarks{% endblock %}{% block crumb %}Benchmarks{% endblock %}
+{% block heading %}Cascade benchmarks{% endblock %}
+{% block subtitle %}Compare held-out predictions at the frozen operating points and across thresholds.{% endblock %}
+{% block content %}
+<div class="columns">
+{% include "includes/plot.html" with title="Average precision · PR-AUC" id="ap" available=charts.ap %}
+{% include "includes/plot.html" with title="Test traffic · Quantum cascade" id="traffic" available=charts.traffic %}
+{% include "includes/plot.html" with title="Precision vs. recall" id="pr" available=charts.curves %}
+<article><h2>Threshold sensitivity</h2>
+{% if charts.curves %}<select id="metric" aria-label="Evaluation metric"><option value="4">Expected financial cost</option><option value="1">Recall</option><option value="2">Precision</option><option value="3">False alarm rate</option></select>
+<div class="plot"><canvas id="cost"></canvas></div>
+<p>Missed fraud amount + {{ data.review_fee }} per false alarm. Sampled observed thresholds on a log scale.</p>
+{% else %}<p class="note">Missing or unreadable test_score_evidence.npz. See saved operating points below.</p>{% endif %}</article>
+</div>
+<article><h2>Paired stratified bootstrap · Δ average precision</h2>
+{% if charts.ci %}<p>Quantum cascade minus each control · 95% intervals · {{ data.bootstrap_resamples }} resamples</p>
+<div class="plot short"><canvas id="ci"></canvas></div>
+{% for item in charts.ci %}<div class="row note">{% cycle "Classical only" "RBF control" %}<code>{{ item.difference|floatformat:6 }} [{{ item.ci95.0|floatformat:6 }}, {{ item.ci95.1|floatformat:6 }}]</code>{% if item.interval_excludes_zero %}Excludes zero{% else %}<b class="pill warn">Includes zero</b>{% endif %}</div>{% endfor %}
+{% else %}No paired intervals available.{% endif %}</article>
+<article><h2>Frozen operating points</h2><div class="scroll"><table><thead><tr><th>Model</th><th>Threshold</th><th>Recall</th><th>False alarm rate</th><th>Precision</th><th>Expected cost</th></tr></thead>
+<tbody>{% for row in charts.operating %}<tr><td>{% cycle 'Classical only' 'RBF control' 'Quantum cascade' %}</td>{% for value in row %}<td>{{ value|floatformat:6 }}</td>{% endfor %}</tr>{% empty %}<tr><td>Metrics unavailable</td></tr>{% endfor %}</tbody></table></div></article>
+{{ charts|json_script:"report" }}<script defer src="{% static 'chart.js' %}"></script><script defer src="{% static 'plots.js' %}"></script>
+{% endblock %}
