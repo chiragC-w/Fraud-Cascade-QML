@@ -2,6 +2,8 @@
 
 ## Report a bug or propose a change
 
+For suspected vulnerabilities, follow the [security disclosure policy](SECURITY.md) before sharing any details.
+
 Search [existing issues](https://github.com/chiragC-w/credit-codered/issues) first. For a bug, use the bug report template and include a minimal synthetic example. Share only redacted log excerpts. Keep credentials, customer records, raw CSVs and workspace databases private.
 
 For an enhancement, open an issue describing the problem, who encounters it, the proposed behavior and how to verify it. Flag any changes to scoring contracts, data provenance or saved report formats.
@@ -16,6 +18,23 @@ Use Python 3.10 or newer with pip and venv. Python 3.13 is recommended. Run thes
 | Linux or macOS | `sh setup.sh --setup-only` | `. .venv/bin/activate` |
 
 Setup creates local credentials and generates `runs/demo` only when absent. See the [setup guide](docs/setup.md) for platform dependencies, Docker, startup and the practice workspace. Report local problems with `python run_desktop.py doctor`.
+
+### GNU Make shortcuts
+
+| Goal | Command |
+| --- | --- |
+| Install and verify without launching | `make setup` |
+| Launch and manage the portal | `make portal` or `make start`, then `make status`, `make doctor` or `make stop` |
+| Run pytest and both Django suites | `make test-all` |
+| Run one suite | `make test`, `make test-frontend` or `make test-portal` |
+| Check a running synthetic practice workspace | `make smoke` for trained inference or `make smoke SMOKE_ARGS=--simulator` for the simulator |
+| Compare frozen files with a saved digest | `make integrity BASELINE=.venv/frozen.sha256` |
+
+See [platform checks](docs/setup.md#platform-checks) for practice mode and baseline creation. The smoke test writes synthetic practice records.
+
+## Publish a release
+
+Wait for CI to pass on the intended commit before pushing a new `v*` tag. The [release workflow](.github/workflows/release.yml) publishes immediately on tag push. It verifies the remote tag and generates GitHub release notes. To include a custom introduction, commit `docs/releases/<tag>.md` before tagging. The workflow runs independently of tag-triggered CI.
 
 ## Check your changes
 
