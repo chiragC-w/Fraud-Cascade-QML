@@ -1,16 +1,16 @@
-# Contributing to CodeRed
+# Contributing to Fraud-Cascade-QML
 
 ## Report a bug or propose a change
 
 For suspected vulnerabilities, follow the [security disclosure policy](SECURITY.md) before sharing any details.
 
-Search [existing issues](https://github.com/chiragC-w/credit-codered/issues) first. For a bug, use the bug report template and include a minimal synthetic example. Share only redacted log excerpts. Keep credentials, customer records, raw CSVs and workspace databases private.
+Search [existing issues](https://github.com/chiragC-w/Fraud-Cascade-QML/issues) first. For a bug, use the bug report template and include a minimal synthetic example. Share only redacted log excerpts. Keep credentials, customer records, raw CSVs and workspace databases private.
 
 For an enhancement, open an issue describing the problem, who encounters it, the proposed behavior and how to verify it. Flag any changes to scoring contracts, data provenance or saved report formats.
 
 ## Set up locally
 
-Use Python 3.10 or newer with pip and venv. Python 3.13 is recommended. Run these commands from the repository root in a writable checkout.
+Use Python 3.11 or newer with pip and venv. Python 3.13 is recommended. Run these commands from the repository root in a writable checkout.
 
 | Platform | Install and verify the synthetic demo | Activate the environment |
 | --- | --- | --- |
@@ -18,6 +18,19 @@ Use Python 3.10 or newer with pip and venv. Python 3.13 is recommended. Run thes
 | Linux or macOS | `sh setup.sh --setup-only` | `. .venv/bin/activate` |
 
 Setup creates local credentials and generates `runs/demo` only when absent. See the [setup guide](docs/setup.md) for platform dependencies, Docker, startup and the practice workspace. Report local problems with `python run_desktop.py doctor`.
+
+### Coverage
+
+After setup and activation, run `python -m pip install -e ".[dev]"`. Linux CI requires 80% line coverage across `src/`. To reproduce it in a clean checkout, use a fresh run ID and include the synthetic pipeline and HTTP checks.
+
+```sh
+python -m coverage erase
+python -m coverage run -m src.run fresh --run-id ci-coverage --synthetic --smoke
+python -m coverage run -m src.verify_run --run-id ci-coverage
+python -m coverage run -m src.serve.verify_backend --run ci-coverage
+python -m coverage combine
+python -m pytest -q --cov --cov-append --cov-report=term-missing --cov-report=xml
+```
 
 ### GNU Make shortcuts
 

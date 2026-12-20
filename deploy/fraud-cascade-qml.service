@@ -1,0 +1,17 @@
+[Unit]
+Description=Fraud-Cascade-QML frozen scoring API and operator portal
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/fraud-cascade-qml
+ExecStart=/usr/bin/docker compose -p fraud-cascade-qml-prod --env-file /etc/fraud-cascade-qml/production.env -f docker-compose.yml -f docker-compose.frozen.yml -f docker-compose.prod.yml up -d --no-build --wait --wait-timeout 180
+ExecStop=/usr/bin/docker compose -p fraud-cascade-qml-prod --env-file /etc/fraud-cascade-qml/production.env -f docker-compose.yml -f docker-compose.frozen.yml -f docker-compose.prod.yml down
+TimeoutStartSec=240
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target

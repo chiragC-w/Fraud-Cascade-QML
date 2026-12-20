@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a reproducible CodeRed problem
+about: Report a reproducible Fraud-Cascade-QML problem
 title: "[Bug] "
 labels: ""
 assignees: ""

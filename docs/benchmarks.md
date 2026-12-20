@@ -11,12 +11,12 @@
 
 **Prerequisites first:** install Git and Python **3.11+** (3.13 recommended). Installer instructions are not verified here. Minimum free disk space and RAM are **not verified**; do not interpret the bounded benchmark as a hardware guarantee. Check free disk with `Get-PSDrive -PSProvider FileSystem`; check RAM with `Get-CimInstance Win32_ComputerSystem | Select-Object TotalPhysicalMemory` (bytes). The RAM query was denied in the verification sandbox; use Windows Settings -> System -> About if access is denied.
 
-Use **Windows PowerShell**. Start in a writable parent folder where `credit-codered` does not exist. Steps 1-3 run there; step 4 enters the clone. All later commands in this guide run from that clone's root unless stated otherwise. Each numbered step is one command:
+Use **Windows PowerShell**. Start in a writable parent folder where `Fraud-Cascade-QML` does not exist. Steps 1-3 run there; step 4 enters the clone. All later commands in this guide run from that clone's root unless stated otherwise. Each numbered step is one command:
 
 1. `python --version` - check for Python 3.11 or newer.
 2. `git --version` - check Git; verified version was `git version 2.56.0.windows.2` (an exact Git version requirement is not verified).
-3. `git clone https://github.com/chiragC-w/credit-codered.git` - download the repository; expect `Cloning into 'credit-codered'...`.
-4. `Set-Location .\credit-codered` - enter the repository; normally no output.
+3. `git clone https://github.com/chiragC-w/Fraud-Cascade-QML.git` - download the repository; expect `Cloning into 'Fraud-Cascade-QML'...`.
+4. `Set-Location .\Fraud-Cascade-QML` - enter the repository; normally no output.
 5. `python -m venv .venv` - create an isolated Python environment; expect `.venv` to exist, normally no output.
 6. `.\.venv\Scripts\python.exe -m pip install --require-hashes -r requirements.txt` - install pinned dependencies; expect successful installation, exit code 0.
 7. `.\.venv\Scripts\python.exe -m pytest tests -q` - run tests; expect all tests to pass (dependency warnings may appear).
@@ -28,7 +28,27 @@ Continue with [the legacy console guide](legacy-streamlit.md) to open the app an
 
 ## Reading the results
 
-CodeRed is a hybrid quantum-classical fraud-detection research prototype using the ULB credit-card dataset. It is **not validated for operational use**. A **QSVM** is a quantum-kernel support vector machine, simulated here; a **cascade** first scores classically and sends selected uncertain transactions to a second scorer. **PR-AUC** describes precision-recall ranking performance; this project reports average precision (AP). The quantum cascade **did NOT beat the classical baselines on PR-AUC**: stratified AP was **0.820572** versus classical-only **0.856142** and RBF cascade **0.821819**; time-ordered AP was **0.776509** versus **0.792987** and **0.792646**, respectively. RBF means radial basis function, a classical kernel. See the [completed benchmark report](ulb_benchmark_report.md) for intervals and caveats; not every difference is statistically significant.
+Fraud-Cascade-QML is a hybrid quantum-classical fraud-detection research prototype using the ULB credit-card dataset. It is **not validated for operational use**. A **QSVM** is a quantum-kernel support vector machine, simulated here; a **cascade** first scores classically and sends selected uncertain transactions to a second scorer. **PR-AUC** describes precision-recall ranking performance; this project reports average precision (AP). The quantum cascade **did NOT beat the classical baselines on PR-AUC**: stratified AP was **0.820572** versus classical-only **0.856142** and RBF cascade **0.821819**; time-ordered AP was **0.776509** versus **0.792987** and **0.792646**, respectively. RBF means radial basis function, a classical kernel. See the [completed benchmark report](ulb_benchmark_report.md) for intervals and caveats; not every difference is statistically significant.
+
+## Result plots
+
+The first two rows use the completed `ulb-20261212-resumable` benchmark. The last row uses generated transactions from `runs/demo` and demonstrates the workflow only.
+
+| Test set | Precision–recall | ROC | AP and 95% CI | Confusion matrices |
+| --- | --- | --- | --- | --- |
+| ULB stratified | [PR curves](figures/ulb-stratified-pr.png) | [ROC curves](figures/ulb-stratified-roc.png) | [AP bars](figures/ulb-stratified-ap.png) | [Counts](figures/ulb-stratified-confusion.png) |
+| ULB time-ordered | [PR curves](figures/ulb-time_ordered-pr.png) | [ROC curves](figures/ulb-time_ordered-roc.png) | [AP bars](figures/ulb-time_ordered-ap.png) | [Counts](figures/ulb-time_ordered-confusion.png) |
+| Synthetic stratified | [PR curves](figures/synthetic-stratified-pr.png) | [ROC curves](figures/synthetic-stratified-roc.png) | [AP bars](figures/synthetic-stratified-ap.png) | [Counts](figures/synthetic-stratified-confusion.png) |
+
+Each panel compares classical only, the RBF control and the simulated quantum cascade. Matrix rows are actual classes and columns are predictions. Shading uses a logarithmic scale to keep rare errors visible. AP bars show saved per-model bootstrap intervals. Use the [paired differences](ulb_benchmark_report.md) for comparisons.
+
+From the repository root with dependencies installed, regenerate available panels with
+
+```sh
+python docs/plot_evidence.py runs/ulb-20261212-resumable/stratified runs/ulb-20261212-resumable/time_ordered runs/demo
+```
+
+The script skips missing archives, leaving existing images untouched. It checks the SHA-256 of `reports/test_score_evidence.npz` against `reports/results.json`, verifies AP, ROC AUC and confusion counts at the saved thresholds, then draws curves from the saved test labels and scores. No training or threshold selection runs. Use `--output scratch/plots` for another experiment to avoid replacing the published figures.
 
 ## Requirements
 

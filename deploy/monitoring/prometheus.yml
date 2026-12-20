@@ -1,0 +1,16 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  - job_name: fraud-cascade-qml
+    metrics_path: /metrics
+    http_headers:
+      X-API-Key:
+        files:
+          - /run/secrets/fraud_cascade_qml_metrics_key
+    static_configs:
+      - targets: ["127.0.0.1:8000"]

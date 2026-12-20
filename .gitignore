@@ -1,6 +1,11 @@
 .venv/
 __pycache__/
 .pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+*.egg-info/
 data/raw/
 data/processed/
 models/
@@ -16,6 +21,7 @@ service-data/
 .verification/
 .env*
 !.env.example
+!deploy/.env.production.example
 *.db
 *.db-*
 *.sqlite
@@ -28,3 +34,8 @@ service-data/
 /.local-tests/
 /test*.csv
 /auth/
+
+# Browser QA
+/node_modules/
+/test-results/
+/playwright-report/

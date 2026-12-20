@@ -32,9 +32,9 @@ def create_app():
     @asynccontextmanager
     async def lifespan(app):
         require_single_worker()
-        keys = json.loads(os.environ.get('CODERED_API_KEYS','{}'))
+        keys = json.loads(os.environ.get('FRAUD_CASCADE_QML_API_KEYS','{}'))
         if not isinstance(keys,dict) or not keys or any(not isinstance(k,str) or not k or not isinstance(v,str) or len(v)<32 for k,v in keys.items()) or len(set(keys.values()))!=len(keys):
-            raise RuntimeError('CODERED_API_KEYS must map distinct principals to distinct secrets of at least 32 characters')
+            raise RuntimeError('FRAUD_CASCADE_QML_API_KEYS must map distinct principals to distinct secrets of at least 32 characters')
         def build_registry():
             root = SOURCE_ROOT / "runs"
             choices = configured_runs(root)
@@ -47,7 +47,7 @@ def create_app():
                 raise RuntimeError(f"Unable to verify configured model {name!r} ({type(exc).__name__})") from None
             return registry
 
-        storage = Path(os.environ.get('CODERED_STORAGE',SOURCE_ROOT/'service-data')).resolve()
+        storage = Path(os.environ.get('FRAUD_CASCADE_QML_STORAGE',SOURCE_ROOT/'service-data')).resolve()
         # Runtime state must never be placed inside source, data, reports or frozen run trees.
         if not storage.is_relative_to(SOURCE_ROOT/'service-data') and (storage == SOURCE_ROOT or storage.is_relative_to(SOURCE_ROOT)):
             raise RuntimeError('Use service-data or an external directory for backend storage')
@@ -55,7 +55,7 @@ def create_app():
         app.state.storage = storage
         app.state.store = Store(storage/'backend.sqlite3')
         initialize(app, keys, build_registry)
-        app.state.worker = Worker(app.state.store, app.state.models)
+        app.state.worker = Worker(app.state.store, app.state.models, app.state.metrics)
         app.state.worker.start()
         try:
             yield
@@ -63,7 +63,7 @@ def create_app():
             app.state.worker.close()
             app.state.models.replace(None)
 
-    app = FastAPI(title='CodeRed historical scoring backend',lifespan=lifespan)
+    app = FastAPI(title='Fraud-Cascade-QML historical scoring backend',lifespan=lifespan)
 
     @app.middleware('http')
     async def body_guard(request, call_next):
@@ -127,7 +127,9 @@ def create_app():
             report('scoring_failed', exc)
             request.app.state.store.event(owner,'scoring_failed')
             raise HTTPException(503,'Scoring unavailable') from None
-        return request.app.state.store.single(owner,transaction,result,events,mode)
+        saved = request.app.state.store.single(owner,transaction,result,events,mode)
+        request.app.state.metrics.scored(mode, result['stage_used'])
+        return saved
 
     explanation_slots = threading.BoundedSemaphore(2)
 

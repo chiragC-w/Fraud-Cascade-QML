@@ -46,7 +46,7 @@ def create_run(run_id, smoke=False):
     for folder in ("configs", "data/raw", "data/processed", "models", "reports/figures", "docs", "logs"):
         (root / folder).mkdir(parents=True, exist_ok=True)
     (root / "configs/experiment.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
-    env = {**os.environ, "CODERED_RUN_ROOT": str(root.resolve())}
+    env = {**os.environ, "FRAUD_CASCADE_QML_RUN_ROOT": str(root.resolve())}
     # Record actual installed transitive versions and source hashes for this run.
     import hashlib
     source_hashes = {p.relative_to(SOURCE).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
@@ -84,8 +84,8 @@ def main():
             root = run_path(args.run_id)
             if not (root / "complete.json").is_file():
                 raise ValueError("Chosen run is not complete")
-            env = {**os.environ, "CODERED_RUN_ROOT": str(root.resolve())}
-            os.environ["CODERED_RUN_ROOT"] = str(root.resolve())
+            env = {**os.environ, "FRAUD_CASCADE_QML_RUN_ROOT": str(root.resolve())}
+            os.environ["FRAUD_CASCADE_QML_RUN_ROOT"] = str(root.resolve())
             import uvicorn
             uvicorn.run("src.serve.api:app", host=args.host, port=args.port)
     except (ValueError, FileExistsError, subprocess.CalledProcessError) as exc:

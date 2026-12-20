@@ -20,7 +20,7 @@ try {
     if ($NoBrowser) { $options += "--no-browser" }
     if ($SetupOnly) { $options += "--setup-only" }
     & $Python -m launcher.setup @options
-    if ($LASTEXITCODE -ne 0) { throw "CodeRed setup failed. See the diagnostic above." }
+    if ($LASTEXITCODE -ne 0) { throw "Fraud-Cascade-QML setup failed. See the diagnostic above." }
 } finally {
     Pop-Location
 }

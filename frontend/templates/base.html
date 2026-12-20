@@ -1,12 +1,12 @@
 {% load static %}<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% if page != "overview" %}{% block title %}{% endblock %} · {% endif %}credit card fraud detection run</title>
+<title>{% if page != "overview" %}{% block title %}{% endblock %} · {% endif %}Fraud-Cascade-QML</title>
 <link rel="icon" type="image/svg+xml" href="{% static 'portal.svg' %}">
 <link rel="stylesheet" href="{% static 'studio.css' %}">
 <script defer src="{% static 'studio.js' %}"></script></head>
 <body>
 <aside>
-<div class="brand"><svg width="36" height="40" viewBox="0 0 36 40" fill="none" stroke="#9e98ff" stroke-width="3"><path d="M18 2 33 10V26L18 37 3 26V10Z"/><path stroke="white" d="M10 23 16 14 21 23 26 16"/></svg><div>credit card fraud detection run</div></div>
+<div class="brand"><svg width="36" height="40" viewBox="0 0 36 40" fill="none" stroke="#9e98ff" stroke-width="3"><path d="M18 2 33 10V26L18 37 3 26V10Z"/><path stroke="white" d="M10 23 16 14 21 23 26 16"/></svg><div>Fraud-Cascade-QML</div></div>
 <nav><small>Workspace</small>
 {% include "includes/link.html" with key="overview" icon="grid" label="Overview" %}
 {% include "includes/link.html" with key="score" icon="pulse" label="Scoring studio" %}
@@ -33,7 +33,7 @@
 <a href="/bank/">Manual verification →</a></div>
 {% if not online or integrity != "Verified" %}
 <div class="note warn" role="status" id="service-issue">
-{% if integrity == "Run mismatch" %}Run mismatch. Select the same run for Django and FastAPI in CODERED_MODEL_RUNS and restart both services.{% else %}{{ integrity }}{% endif %}
+{% if integrity == "Run mismatch" %}Run mismatch. Select the same run for Django and FastAPI in FRAUD_CASCADE_QML_MODEL_RUNS and restart both services.{% else %}{{ integrity }}{% endif %}
 <div class="badges"><a href="/">Recheck service</a><a href="/diagnostics/">Inspect diagnostics</a><a href="/bank/">Use manual checks</a></div></div>
 {% endif %}
 {% if error and error != integrity and not rejected %}<div class="note warn" role="alert">{{ error }}</div>{% endif %}

@@ -24,8 +24,8 @@ ROW = {"Time": 60, "Amount": 42, "V": [0.1] * 28}
 @pytest.fixture
 def workspace(monkeypatch, tmp_path):
     monkeypatch.setenv("STUDIO_API_KEY", KEY)
-    monkeypatch.setenv("CODERED_ADMIN_KEY", KEY)
-    monkeypatch.setenv("CODERED_RATE_LIMIT", "60/minute")
+    monkeypatch.setenv("FRAUD_CASCADE_QML_ADMIN_KEY", KEY)
+    monkeypatch.setenv("FRAUD_CASCADE_QML_RATE_LIMIT", "60/minute")
     monkeypatch.setenv("DESK_DEMO", "1")
     store = Store(tmp_path / "workspace.sqlite3", "fixture")
     monkeypatch.setattr(studio_api, "workspace_db", lambda: store.path)

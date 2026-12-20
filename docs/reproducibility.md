@@ -1,6 +1,6 @@
 ﻿# Reproducibility repair verification
 
-Scope: reproducibility only, following `docs/audit.md`. No frontend changes or new model methods. Historical reports, data, and models were preserved. Scientific and deployment acceptance gaps in the original audit remain unless explicitly addressed here.
+Scope: reproducibility only, following the [archived audit](archive/audit-2026-12-11.md). No frontend changes or new model methods. Historical reports, data, and models were preserved. Scientific and deployment acceptance gaps in the original audit remain unless explicitly addressed here.
 
 ## Reviewed existing changes
 
@@ -16,7 +16,7 @@ Commit `dbddb52` retains the existing freeze guards, serializable mutual-informa
 
 ## Commands
 
-From `codered`, with Python 3.13:
+From `fraud-cascade-qml`, with Python 3.13:
 
 ```text
 python run.py --run-id my-synthetic-check --synthetic --smoke
@@ -29,7 +29,7 @@ The first command creates the environment and installs dependencies, then runs t
 
 ## Final-source clean-clone evidence
 
-Clean source clone: `<temp>\codered-repro-final`, made with `git clone --no-hardlinks` at `1da9bdf`. No source patches or local frozen artifacts were copied into it. Commands below used the isolated Python 3.13 environment previously installed from `requirements.lock` in `codered-audit-clean`; no dependency or source overrides were used.
+Clean source clone: `<temp>\fraud-cascade-qml-repro-final`, made with `git clone --no-hardlinks` at `1da9bdf`. No source patches or local frozen artifacts were copied into it. Commands below used the isolated Python 3.13 environment previously installed from `requirements.lock` in `fraud-cascade-qml-audit-clean`; no dependency or source overrides were used.
 
 | Command | Observed result |
 |---|---|
@@ -42,7 +42,7 @@ Clean source clone: `<temp>\codered-repro-final`, made with `git clone --no-hard
 | `git status --porcelain` | Empty after execution; generated run directory is ignored |
 | Original workspace manifest SHA-256 comparison | Historical artifact mismatches: [] |
 
-The actual HTTP check starts the selected-run server on a temporary localhost port, compares `/score` with offline inference, and stops it. Metric verification uses the saved `test_score_evidence.npz`; it never reloads sealed holdout labels. Generated results and stage logs remain in `codered-repro-final/codered/runs/final-synthetic/` outside the original workspace. No new predictive-performance claims are made.
+The actual HTTP check starts the selected-run server on a temporary localhost port, compares `/score` with offline inference, and stops it. Metric verification uses the saved `test_score_evidence.npz`; it never reloads sealed holdout labels. Generated results and stage logs remain in `fraud-cascade-qml-repro-final/fraud-cascade-qml/runs/final-synthetic/` outside the original workspace. No new predictive-performance claims are made.
 
 ## Remaining limits
 
@@ -54,7 +54,7 @@ The actual HTTP check starts the selected-run server on a temporary localhost po
 
 ## One-command setup evidence
 
-A separate clone, `<temp>\codered-repro-clean`, was created at `d4fc9f7` with no virtual environment or local artifacts. Executed:
+A separate clone, `<temp>\fraud-cascade-qml-repro-clean`, was created at `d4fc9f7` with no virtual environment or local artifacts. Executed:
 
 ```text
 python run.py --run-id clean-synthetic --synthetic --smoke

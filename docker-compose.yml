@@ -21,11 +21,12 @@ services:
   api:
     <<: *runtime
     environment:
-      CODERED_RATE_LIMIT: "${CODERED_RATE_LIMIT:-60/minute}"
+      DESK_DEMO: "1"
+      FRAUD_CASCADE_QML_RATE_LIMIT: "${FRAUD_CASCADE_QML_RATE_LIMIT:-60/minute}"
     command: ["api"]
     # The portal shares this network namespace. Only its listener is published.
     ports:
-      - "127.0.0.1:${CODERED_PORT:-8001}:8001"
+      - "127.0.0.1:${FRAUD_CASCADE_QML_PORT:-8001}:8001"
     volumes:
       - credentials:/app/auth
       - explanation-cache:/app/service-data/desktop
@@ -45,6 +46,7 @@ services:
         condition: service_healthy
         restart: true
     environment:
+      DESK_DEMO: "1"
       DESK_PRACTICE: "1"
       DESK_AMOUNT_LIMIT: "${DESK_AMOUNT_LIMIT:-1000}"
       DESK_FEATURE_LIMIT: "${DESK_FEATURE_LIMIT:-4}"

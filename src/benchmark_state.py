@@ -41,7 +41,7 @@ def stage(child, module, source, digest):
         except psutil.NoSuchProcess:
             pass
     before = snapshot(child, digest)
-    env = {**os.environ, 'CODERED_RUN_ROOT': str(child.resolve()), 'PYTHONUNBUFFERED': '1',
+    env = {**os.environ, 'FRAUD_CASCADE_QML_RUN_ROOT': str(child.resolve()), 'PYTHONUNBUFFERED': '1',
            'OMP_NUM_THREADS': '2', 'MKL_NUM_THREADS': '2', 'OPENBLAS_NUM_THREADS': '2'}
     command = [sys.executable, '-m', f'src.{module}']
     reports = child/'reports'

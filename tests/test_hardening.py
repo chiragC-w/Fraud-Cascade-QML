@@ -23,18 +23,49 @@ ROW = {"Time": 0, "Amount": 2, "V": [0] * 28}
 
 @pytest.fixture
 def service(tmp_path, monkeypatch):
-    monkeypatch.setenv("CODERED_API_KEYS", json.dumps({"a": KEY, "b": "b" * 40}))
-    monkeypatch.setenv("CODERED_ADMIN_KEY", ADMIN)
-    monkeypatch.setenv("CODERED_STORAGE", str(tmp_path / "service-data"))
-    monkeypatch.setenv("CODERED_MODEL_RUNS", '{"default":"fixture"}')
-    monkeypatch.setenv("CODERED_RATE_LIMIT", "3/minute")
-    monkeypatch.delenv("CODERED_RUN_ROOT", raising=False)
+    monkeypatch.setenv("FRAUD_CASCADE_QML_API_KEYS", json.dumps({"a": KEY, "b": "b" * 40}))
+    monkeypatch.setenv("FRAUD_CASCADE_QML_ADMIN_KEY", ADMIN)
+    monkeypatch.setenv("FRAUD_CASCADE_QML_STORAGE", str(tmp_path / "service-data"))
+    monkeypatch.setenv("FRAUD_CASCADE_QML_MODEL_RUNS", '{"default":"fixture"}')
+    monkeypatch.setenv("FRAUD_CASCADE_QML_RATE_LIMIT", "3/minute")
+    monkeypatch.delenv("FRAUD_CASCADE_QML_RUN_ROOT", raising=False)
     monkeypatch.setattr(backend, "SOURCE_ROOT", tmp_path)
     monkeypatch.setattr(backend, "ModelRegistry", FakeRegistry)
     run = tmp_path / "runs/fixture"
     run.mkdir(parents=True)
     (run / "complete.json").write_text("{}")
     return backend.create_app()
+
+
+def test_monitoring(service, monkeypatch):
+    monkeypatch.delenv("FRAUD_CASCADE_QML_METRICS_KEY", raising=False)
+    monkeypatch.setenv("GIT_SHA", "abc123")
+    monkeypatch.setenv("BUILD_DATE", "2026-01-01T00:00:00Z")
+    with TestClient(service) as client:
+        assert client.get("/version").status_code == 401
+        client.headers["X-API-Key"] = KEY
+        assert client.get("/version").json() == {
+            "git_sha": "abc123",
+            "build_date": "2026-01-01T00:00:00Z",
+            "model_version": "fixture-model-version",
+        }
+        assert client.get("/metrics").status_code == 401
+        assert client.post("/score", json=ROW).status_code == 200
+        client.get("/jobs/private-id")
+        client.get("/unmatched-private")
+        service.state.metrics.scored("quantum", "quantum_busy_fallback")
+        client.headers["X-API-Key"] = ADMIN
+        response = client.get("/metrics")
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/plain")
+        body = response.text
+        assert "private" not in body and KEY not in body
+        assert 'fraud_cascade_qml_http_requests_total{route="/jobs/{job_id}",status="404"} 1.0' in body
+        assert 'fraud_cascade_qml_http_request_duration_seconds_count{route="/score",status="200"} 1.0' in body
+        assert 'fraud_cascade_qml_scoring_total{mode="classical",route="classical"} 1.0' in body
+        assert 'fraud_cascade_qml_jobs{status="queued"} 0.0' in body
+        assert "fraud_cascade_qml_quantum_fallbacks_total 1.0" in body
+        assert "fraud_cascade_qml_model_loaded 1.0" in body
 
 
 def test_live_even_if_storage_or_registry_unavailable(service, monkeypatch):
@@ -107,7 +138,7 @@ def test_reload_drains_readers_and_preserves_previous_on_failure(service, monkey
                 assert seen is new
             old.close.assert_not_called()
         old.close.assert_called_once()
-        monkeypatch.setenv("CODERED_MODEL_RUNS", '{"default":"missing"}')
+        monkeypatch.setenv("FRAUD_CASCADE_QML_MODEL_RUNS", '{"default":"missing"}')
         assert client.post("/reload").status_code == 503
         assert service.state.registry is new
         assert (
@@ -128,7 +159,7 @@ def test_errors_are_correlated_and_sanitized(service, caplog, monkeypatch):
         assert KEY not in response.text + caplog.text
         assert "Traceback" not in response.text
         events = [
-            json.loads(r.message) for r in caplog.records if r.name == "codered.service"
+            json.loads(r.message) for r in caplog.records if r.name == "fraud_cascade_qml.service"
         ]
         assert any(
             e.get("error_type") == "RuntimeError"
@@ -147,17 +178,18 @@ def test_errors_are_correlated_and_sanitized(service, caplog, monkeypatch):
     "mapping", ["broken", "[]", '{"x":"../outside"}', '{"x":"missing"}']
 )
 def test_bad_mapping_blocks_startup(service, monkeypatch, mapping):
-    monkeypatch.setenv("CODERED_MODEL_RUNS", mapping)
-    with pytest.raises(RuntimeError, match="CODERED_MODEL_RUNS"), TestClient(service):
+    monkeypatch.setenv("FRAUD_CASCADE_QML_MODEL_RUNS", mapping)
+    with pytest.raises(RuntimeError, match="FRAUD_CASCADE_QML_MODEL_RUNS"), TestClient(service):
         pass
 
 
 def test_studio_controls(monkeypatch, tmp_path):
+    monkeypatch.setenv("FRAUD_CASCADE_QML_METRICS_KEY", ADMIN)
     monkeypatch.setattr(studio_api, "workspace_db", lambda: tmp_path / "desk.sqlite3")
     monkeypatch.setenv("STUDIO_API_KEY", KEY)
     monkeypatch.setenv("DESK_DEMO", "1")
-    monkeypatch.setenv("CODERED_RATE_LIMIT", "2/minute")
-    monkeypatch.delenv("CODERED_ADMIN_KEY", raising=False)
+    monkeypatch.setenv("FRAUD_CASCADE_QML_RATE_LIMIT", "2/minute")
+    monkeypatch.delenv("FRAUD_CASCADE_QML_ADMIN_KEY", raising=False)
     with TestClient(studio_api.app) as client:
         assert (
             client.get("/healthz").status_code
@@ -170,6 +202,11 @@ def test_studio_controls(monkeypatch, tmp_path):
         assert client.post("/score", json=ROW).status_code == 200
         assert client.post("/score", json=ROW).status_code == 429
         assert client.get("/metadata").status_code == 200
+        assert client.get("/version").json()["model_version"] == "synthetic-simulator-v1"
+        assert client.get("/metrics").status_code == 401
+        response = client.get("/metrics", headers={"X-API-Key": ADMIN})
+        assert "fraud_cascade_qml_model_loaded 0.0" in response.text
+        assert 'fraud_cascade_qml_scoring_total{mode="quantum"' in response.text
 
 
 def test_batch_obeys_retry_after_without_duplicating_rows(tmp_path, monkeypatch):
@@ -187,8 +224,8 @@ def test_batch_obeys_retry_after_without_duplicating_rows(tmp_path, monkeypatch)
 
 def test_studio_validates_all_mappings(monkeypatch):
     monkeypatch.setenv("DESK_DEMO", "0")
-    monkeypatch.delenv("CODERED_RUN_ROOT", raising=False)
-    monkeypatch.setenv("CODERED_MODEL_RUNS", '{"secondary":"../elsewhere"}')
+    monkeypatch.delenv("FRAUD_CASCADE_QML_RUN_ROOT", raising=False)
+    monkeypatch.setenv("FRAUD_CASCADE_QML_MODEL_RUNS", '{"secondary":"../elsewhere"}')
     monkeypatch.setenv("STUDIO_API_KEY", KEY)
     with pytest.raises(RuntimeError, match="secondary"), TestClient(studio_api.app):
         pass
@@ -198,7 +235,7 @@ def test_structured_access_events(service, caplog):
     import logging
     from datetime import datetime
 
-    caplog.set_level(logging.INFO, logger="codered.service")
+    caplog.set_level(logging.INFO, logger="fraud_cascade_qml.service")
     with TestClient(service) as client:
         ok = client.get("/healthz", headers={"X-Request-ID": "check-1"})
         invalid = client.get(
@@ -207,7 +244,7 @@ def test_structured_access_events(service, caplog):
         )
         missing = client.get("/hidden-segment")
         denied = client.get("/jobs", headers={"X-Request-ID": ADMIN})
-    entries = [r.getMessage() for r in caplog.records if r.name == "codered.service"]
+    entries = [r.getMessage() for r in caplog.records if r.name == "fraud_cascade_qml.service"]
     for secret in (KEY, ADMIN, "hidden-query", "private-id", "hidden-segment"):
         assert secret not in "".join(entries)
     assert invalid.headers["X-Request-ID"] != KEY
@@ -224,14 +261,14 @@ def test_structured_access_events(service, caplog):
         assert datetime.fromisoformat(event["timestamp"]).tzinfo
         assert event["level"] in ("INFO", "WARNING")
         assert event["method"] == "GET" and event["duration_ms"] >= 0
-        assert event["logger"] == "codered.service" and event["message"]
+        assert event["logger"] == "fraud_cascade_qml.service" and event["message"]
 
 
 def test_explain_consumes_shared_studio_quota(monkeypatch, tmp_path):
     monkeypatch.setattr(studio_api, "workspace_db", lambda: tmp_path / "desk.sqlite3")
     monkeypatch.setenv("STUDIO_API_KEY", KEY)
     monkeypatch.setenv("DESK_DEMO", "1")
-    monkeypatch.setenv("CODERED_RATE_LIMIT", "2/minute")
+    monkeypatch.setenv("FRAUD_CASCADE_QML_RATE_LIMIT", "2/minute")
     with TestClient(studio_api.app) as client:
         client.headers["X-API-Key"] = KEY
         assert client.post("/score", json=ROW).status_code == 200
@@ -249,7 +286,7 @@ def test_explain_consumes_shared_studio_quota(monkeypatch, tmp_path):
 
 
 def test_failed_auth_writes_are_bounded(service, monkeypatch):
-    monkeypatch.setenv("CODERED_AUTH_AUDIT_LIMIT", "2")
+    monkeypatch.setenv("FRAUD_CASCADE_QML_AUTH_AUDIT_LIMIT", "2")
     with TestClient(service) as client:
         for i in range(20):
             assert client.get("/audit", headers={"X-API-Key": str(i)}).status_code == 401
@@ -275,7 +312,7 @@ def test_limited_reads(service, path):
 
 
 def test_audit_retention(service, monkeypatch, tmp_path):
-    monkeypatch.setenv("CODERED_AUDIT_RETENTION_DAYS", "1")
+    monkeypatch.setenv("FRAUD_CASCADE_QML_AUDIT_RETENTION_DAYS", "1")
     store = backend.Store(tmp_path / "service-data/backend.sqlite3")
     store.event("a", "old")
     with store.connect() as db:
@@ -326,10 +363,10 @@ def test_dataset_lifecycle(service):
 @pytest.mark.parametrize("variable", ["WEB_CONCURRENCY", "UVICORN_WORKERS"])
 def test_single_worker_guard(service, monkeypatch, variable):
     monkeypatch.setenv(variable, "2")
-    monkeypatch.delenv("CODERED_ALLOW_MULTI_WORKER", raising=False)
+    monkeypatch.delenv("FRAUD_CASCADE_QML_ALLOW_MULTI_WORKER", raising=False)
     with pytest.raises(RuntimeError, match=variable), TestClient(service):
         pass
-    monkeypatch.setenv("CODERED_ALLOW_MULTI_WORKER", "YES")
+    monkeypatch.setenv("FRAUD_CASCADE_QML_ALLOW_MULTI_WORKER", "YES")
     with TestClient(service):
         pass
 
@@ -341,9 +378,9 @@ def test_proxy_client_identity(monkeypatch):
         "client": ("127.0.0.1", 8000),
         "headers": [(b"x-forwarded-for", b"invalid, ::1, 192.0.2.1, 192.0.2.2")],
     }
-    monkeypatch.setenv("CODERED_TRUSTED_PROXIES", "")
+    monkeypatch.setenv("FRAUD_CASCADE_QML_TRUSTED_PROXIES", "")
     assert Quota().client(scope) == "127.0.0.1"
-    monkeypatch.setenv("CODERED_TRUSTED_PROXIES", "::1, 127.0.0.1")
+    monkeypatch.setenv("FRAUD_CASCADE_QML_TRUSTED_PROXIES", "::1, 127.0.0.1")
     quota = Quota()
     assert quota.client(scope) == "192.0.2.2"
     assert quota.client(dict(scope, client=("192.0.2.3", 80))) == "192.0.2.3"
@@ -357,7 +394,7 @@ def test_proxy_client_identity(monkeypatch):
 
 def test_portal_requires_explicit_secret(monkeypatch):
     monkeypatch.setattr("src.local_config.load_env", lambda: None)
-    monkeypatch.setenv("CODERED_REQUIRE_SECRETS", "yes")
+    monkeypatch.setenv("FRAUD_CASCADE_QML_REQUIRE_SECRETS", "yes")
     monkeypatch.delenv("DJANGO_SECRET_KEY", raising=False)
     with pytest.raises(RuntimeError, match="DJANGO_SECRET_KEY"):
         runpy.run_module("frontend.settings")
@@ -367,7 +404,7 @@ def test_remote_portal_warning(monkeypatch, caplog):
     monkeypatch.setattr("src.local_config.load_env", lambda: None)
     monkeypatch.setenv("DJANGO_SECRET_KEY", KEY)
     monkeypatch.setenv("DESK_DEMO", "1")
-    monkeypatch.delenv("CODERED_ALLOW_REMOTE_PORTAL", raising=False)
+    monkeypatch.delenv("FRAUD_CASCADE_QML_ALLOW_REMOTE_PORTAL", raising=False)
     monkeypatch.setenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.2,::1,[::1]")
     runpy.run_module("frontend.settings")
     assert "authenticating reverse proxy" not in caplog.text
@@ -376,7 +413,7 @@ def test_remote_portal_warning(monkeypatch, caplog):
     assert "authenticating reverse proxy" in caplog.text
     assert KEY not in caplog.text
     caplog.clear()
-    monkeypatch.setenv("CODERED_ALLOW_REMOTE_PORTAL", "true")
+    monkeypatch.setenv("FRAUD_CASCADE_QML_ALLOW_REMOTE_PORTAL", "true")
     runpy.run_module("frontend.settings")
     assert "authenticating reverse proxy" not in caplog.text
 
@@ -384,9 +421,9 @@ def test_remote_portal_warning(monkeypatch, caplog):
 def test_failure_tracking_expires_and_evicts(monkeypatch):
     from src.serve.runtime import Quota
 
-    monkeypatch.setenv("CODERED_RATE_LIMIT", "60/minute")
-    monkeypatch.setenv("CODERED_AUTH_AUDIT_LIMIT", "1")
-    monkeypatch.setenv("CODERED_TRUSTED_PROXIES", "")
+    monkeypatch.setenv("FRAUD_CASCADE_QML_RATE_LIMIT", "60/minute")
+    monkeypatch.setenv("FRAUD_CASCADE_QML_AUTH_AUDIT_LIMIT", "1")
+    monkeypatch.setenv("FRAUD_CASCADE_QML_TRUSTED_PROXIES", "")
     quota = Quota()
     clock = Mock(return_value=100)
     monkeypatch.setattr("src.serve.runtime.time.monotonic", clock)

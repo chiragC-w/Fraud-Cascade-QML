@@ -16,6 +16,7 @@ from desk.store import ExplanationCache
 from src.serve import explanations
 from src.local_config import require_single_worker, load_env, selected_run, workspace_db
 from src.serve.schemas import Transaction
+from src.serve.metrics import version_info
 from src.serve.runtime import configured_runs, initialize, install, report
 
 load_env()
@@ -82,6 +83,11 @@ def health():
     return {"status": "ok", "instance": os.getenv("DESK_INSTANCE", "")}
 
 
+@app.get("/version")
+def version(model: VerifiedModel):
+    return version_info(model.version)
+
+
 @app.get("/metadata")
 def metadata(model: VerifiedModel):
     return {"model_version": model.version}
@@ -92,6 +98,7 @@ def score(transaction: Transaction, model: VerifiedModel):
     try:
         result, _ = model.score(transaction, mode="quantum", include_stage1=True)
         route = result["stage_used"]
+        app.state.metrics.scored("quantum", route)
         cfg = model.settings
         band = cfg["quantum_cascade"]
         thresholds = (

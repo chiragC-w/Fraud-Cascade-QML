@@ -1,6 +1,6 @@
 """Real HTTP/offline parity and process-restart check on declared synthetic inputs.
 
-Run from codered: python -m app.verify_flow
+Run from fraud-cascade-qml: python -m app.verify_flow
 Never trains, evaluates a benchmark, or loads holdout arrays.
 """
 import csv
@@ -34,11 +34,11 @@ def main():
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
         port = sock.getsockname()[1]
-    os.environ['CODERED_API_KEYS'] = json.dumps({'verification':secrets.token_urlsafe(32)})
-    os.environ['CODERED_UI_PRINCIPAL'] = 'verification'
-    os.environ['CODERED_API_URL'] = f'http://127.0.0.1:{port}'
-    os.environ['CODERED_MODEL_RUNS'] = json.dumps({'default':run})
-    os.environ['CODERED_STORAGE'] = str(storage)
+    os.environ['FRAUD_CASCADE_QML_API_KEYS'] = json.dumps({'verification':secrets.token_urlsafe(32)})
+    os.environ['FRAUD_CASCADE_QML_UI_PRINCIPAL'] = 'verification'
+    os.environ['FRAUD_CASCADE_QML_API_URL'] = f'http://127.0.0.1:{port}'
+    os.environ['FRAUD_CASCADE_QML_MODEL_RUNS'] = json.dumps({'default':run})
+    os.environ['FRAUD_CASCADE_QML_STORAGE'] = str(storage)
     client = Client()
     process = None
     log = (storage/'server.log').open('ab')
@@ -141,7 +141,7 @@ def main():
         assert detail['reviews'][0]['reviewer'] == 'verification'
         report = client.request('/jobs/'+job['job_id']+'/export')
         assert report['transactions'][0]['analyst_reviews']
-        assert json.loads(os.environ['CODERED_API_KEYS'])['verification'] not in json.dumps(report)
+        assert json.loads(os.environ['FRAUD_CASCADE_QML_API_KEYS'])['verification'] not in json.dumps(report)
         evidence = {'verification_data':'synthetic fixed contract inputs; not fraud-performance evidence',
                     'model_run':run, 'model_version':model.version,
                     'offline_api_samples':len(sample),'maximum_absolute_score_difference':max(errors),

@@ -40,7 +40,7 @@
 </div>
 {% if preview %}
 <article><h2>First {{ preview.sample|length }} row{{ preview.sample|length|pluralize }}</h2>
-  <div class="scroll" style="overflow-x:auto"><table>
+  <div class="scroll"><table>
     <thead><tr><th>Row</th><th>Time (s)</th><th>Amount</th>{% for value in preview.sample.0.V %}<th>V{{ forloop.counter }}</th>{% endfor %}</tr></thead>
     <tbody>{% for row in preview.sample %}<tr><td>{{ forloop.counter }}</td><td>{{ row.Time }}</td><td>{{ row.Amount }}</td>{% for value in row.V %}<td>{{ value }}</td>{% endfor %}</tr>{% endfor %}</tbody>
   </table></div>

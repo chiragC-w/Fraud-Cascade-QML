@@ -1,0 +1,8 @@
+# Apply last, including after the optional frozen run mounts.
+x-prebuilt: &prebuilt
+  image: "${FRAUD_CASCADE_QML_IMAGE:-ghcr.io/chiragc-w/fraud-cascade-qml:latest}"
+  build: !reset null
+
+services:
+  api: *prebuilt
+  portal: *prebuilt

@@ -19,6 +19,7 @@ from fastapi.responses import JSONResponse
 from starlette.datastructures import Headers, MutableHeaders
 
 from src.observability import access, api_log, emit, request_id, safe_id
+from src.serve.metrics import Metrics
 
 current = ContextVar("request_context", default=None)
 LIMITED = {"/score", "/score/batch", "/explain", "/datasets", "/reload"}
@@ -55,11 +56,11 @@ class Quota:
     """Sliding window. Authenticated buckets are bounded by the configured keys."""
 
     def __init__(self):
-        raw = os.getenv("CODERED_RATE_LIMIT", "60/minute")
+        raw = os.getenv("FRAUD_CASCADE_QML_RATE_LIMIT", "60/minute")
         match = re.fullmatch(r"([1-9]\d{0,5})(?:/(second|minute|hour))?", raw)
         if not match:
             raise RuntimeError(
-                "Set CODERED_RATE_LIMIT to a positive count, e.g. 60/minute"
+                "Set FRAUD_CASCADE_QML_RATE_LIMIT to a positive count, e.g. 60/minute"
             )
         self.count = int(match[1])
         self.window = {"second": 1, "minute": 60, "hour": 3600}[match[2] or "minute"]
@@ -67,18 +68,18 @@ class Quota:
         self.clients = OrderedDict()
         self.failures = OrderedDict()
         self.lock = threading.Lock()
-        raw_limit = os.getenv("CODERED_AUTH_AUDIT_LIMIT", "3")
+        raw_limit = os.getenv("FRAUD_CASCADE_QML_AUTH_AUDIT_LIMIT", "3")
         if not re.fullmatch(r"[1-9][0-9]{0,2}", raw_limit):
-            raise RuntimeError("Set CODERED_AUTH_AUDIT_LIMIT to an integer from 1 to 999")
+            raise RuntimeError("Set FRAUD_CASCADE_QML_AUTH_AUDIT_LIMIT to an integer from 1 to 999")
         self.audit_limit = int(raw_limit)
         try:
             self.proxies = {
                 ip_address(item.strip())
-                for item in os.getenv("CODERED_TRUSTED_PROXIES", "").split(",")
+                for item in os.getenv("FRAUD_CASCADE_QML_TRUSTED_PROXIES", "").split(",")
                 if item.strip()
             }
         except ValueError:
-            raise RuntimeError("CODERED_TRUSTED_PROXIES requires IP addresses") from None
+            raise RuntimeError("FRAUD_CASCADE_QML_TRUSTED_PROXIES requires IP addresses") from None
 
     def client(self, scope):
         peer = (scope.get("client") or ("local",))[0]
@@ -193,7 +194,9 @@ class RequestControls:
             )
         finally:
             try:
-                access(api_log, scope["method"], endpoint(scope), status, start)
+                route = endpoint(scope)
+                state.metrics.request(route, status, time.monotonic() - start)
+                access(api_log, scope["method"], route, status, start)
             finally:
                 current.reset(token)
                 request_id.reset(identity_token)
@@ -201,22 +204,22 @@ class RequestControls:
 
 def configured_runs(root):
     try:
-        choices = json.loads(os.getenv("CODERED_MODEL_RUNS", "{}"))
+        choices = json.loads(os.getenv("FRAUD_CASCADE_QML_MODEL_RUNS", "{}"))
     except ValueError:
-        raise RuntimeError("CODERED_MODEL_RUNS must be a JSON object") from None
+        raise RuntimeError("FRAUD_CASCADE_QML_MODEL_RUNS must be a JSON object") from None
     if not isinstance(choices, dict):
-        raise RuntimeError("CODERED_MODEL_RUNS must map names to run directories")
-    override = os.getenv("CODERED_RUN_ROOT")
+        raise RuntimeError("FRAUD_CASCADE_QML_MODEL_RUNS must map names to run directories")
+    override = os.getenv("FRAUD_CASCADE_QML_RUN_ROOT")
     if override:
         try:
             choices["default"] = (
                 (root.parent / override).resolve().relative_to(root).as_posix()
             )
         except ValueError:
-            raise RuntimeError("CODERED_RUN_ROOT must be under runs/") from None
+            raise RuntimeError("FRAUD_CASCADE_QML_RUN_ROOT must be under runs/") from None
     for name, value in choices.items():
         if not name.strip() or not isinstance(value, str) or not value.strip():
-            raise RuntimeError("CODERED_MODEL_RUNS requires nonempty names and paths")
+            raise RuntimeError("FRAUD_CASCADE_QML_MODEL_RUNS requires nonempty names and paths")
         resolved = (root / value).resolve()
         if (
             resolved == root
@@ -224,7 +227,7 @@ def configured_runs(root):
             or not (resolved / "complete.json").is_file()
         ):
             raise RuntimeError(
-                f"CODERED_MODEL_RUNS entry {name!r} needs a completed run under runs/"
+                f"FRAUD_CASCADE_QML_MODEL_RUNS entry {name!r} needs a completed run under runs/"
             )
     return choices
 
@@ -270,11 +273,12 @@ def initialize(app, keys, factory):
     state = app.state
     state.keys = keys
     state.admin = os.getenv(
-        "CODERED_ADMIN_KEY", next(iter(keys.values())) if len(keys) == 1 else ""
+        "FRAUD_CASCADE_QML_ADMIN_KEY", next(iter(keys.values())) if len(keys) == 1 else ""
     )
     if state.admin and len(state.admin) < 32:
-        raise RuntimeError("CODERED_ADMIN_KEY requires at least 32 characters")
+        raise RuntimeError("FRAUD_CASCADE_QML_ADMIN_KEY requires at least 32 characters")
     state.quota = Quota()
+    state.metrics = Metrics()
     state.models = Registries(state, factory)
 
 
@@ -292,6 +296,14 @@ def install(app, *, persistent=False):
             },
             status_code=422,
         )
+
+    @app.get("/metrics")
+    def metrics(request: Request, x_api_key: str = Header(default="")):
+        state = request.app.state
+        key = os.getenv("FRAUD_CASCADE_QML_METRICS_KEY", state.admin)
+        if len(key) < 32 or not secrets.compare_digest(key.encode(), x_api_key.encode()):
+            raise HTTPException(401, "Invalid or missing API key")
+        return state.metrics.render(state)
 
     @app.get("/healthz")
     def live():

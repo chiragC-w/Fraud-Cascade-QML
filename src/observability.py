@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
 
-request_id = ContextVar("codered_request_id", default=None)
+request_id = ContextVar("fraud_cascade_qml_request_id", default=None)
 METHODS = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE"}
 
 
@@ -22,8 +22,8 @@ def _logger(name):
     return log
 
 
-api_log = _logger("codered.service")
-portal_log = _logger("codered.portal")
+api_log = _logger("fraud_cascade_qml.service")
+portal_log = _logger("fraud_cascade_qml.portal")
 
 
 def safe_id(headers, secrets=()):
@@ -35,11 +35,12 @@ def safe_id(headers, secrets=()):
             headers.get("X-API-Key"),
             headers.get("Authorization", "").split(" ")[-1],
             os.getenv("STUDIO_API_KEY"),
-            os.getenv("CODERED_ADMIN_KEY"),
+            os.getenv("FRAUD_CASCADE_QML_ADMIN_KEY"),
+            os.getenv("FRAUD_CASCADE_QML_METRICS_KEY"),
             os.getenv("DJANGO_SECRET_KEY"),
         ]
         try:
-            keys = json.loads(os.getenv("CODERED_API_KEYS", "{}"))
+            keys = json.loads(os.getenv("FRAUD_CASCADE_QML_API_KEYS", "{}"))
             if isinstance(keys, dict):
                 protected.extend(keys.values())
         except ValueError:

@@ -60,7 +60,7 @@ def install(full=True, *, refresh=False):
         validate_python(version)
     lock = LOCK.read_text(encoding="utf-8")
     desktop = portal_lock(lock)
-    stamp = PYTHON.parents[1] / (".codered-full" if full else ".codered-desktop")
+    stamp = PYTHON.parents[1] / (".fraud-cascade-qml-full" if full else ".fraud-cascade-qml-desktop")
     signature = (lock if full else desktop).encode()
     if refresh or not stamp.exists() or stamp.read_bytes() != signature:
         print(
@@ -89,7 +89,7 @@ def install(full=True, *, refresh=False):
         call([PYTHON, "-m", "pip", "check"])
         stamp.write_bytes(signature)
         if full:
-            (PYTHON.parents[1] / ".codered-desktop").write_bytes(desktop.encode())
+            (PYTHON.parents[1] / ".fraud-cascade-qml-desktop").write_bytes(desktop.encode())
     call(
         [
             PYTHON,
@@ -142,7 +142,7 @@ def main():
     ensure_env()
     load_env()
     install(refresh=True)
-    ensure_credentials(principal=os.environ.get("CODERED_UI_PRINCIPAL") or "analyst")
+    ensure_credentials(principal=os.environ.get("FRAUD_CASCADE_QML_UI_PRINCIPAL") or "analyst")
     ensure_demo()
     if not args.setup_only:
         call(

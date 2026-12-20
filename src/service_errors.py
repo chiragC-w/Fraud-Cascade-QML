@@ -74,7 +74,7 @@ def api_message(status: int, body: object, *, legacy: bool = False) -> str:
     detail = body.get("detail") if isinstance(body, dict) else None
     if status in (401, 403):
         if legacy:
-            return "Access denied. Match CODERED_UI_PRINCIPAL to its entry in CODERED_API_KEYS and restart both services."
+            return "Access denied. Match FRAUD_CASCADE_QML_UI_PRINCIPAL to its entry in FRAUD_CASCADE_QML_API_KEYS and restart both services."
         return "Access denied. Use the same STUDIO_API_KEY in Django and FastAPI, then restart both services."
     if status == 422:
         return validation_message(detail)
@@ -85,21 +85,21 @@ def api_message(status: int, body: object, *, legacy: bool = False) -> str:
             "Explanation unavailable",
         ):
             return "Model computation failed. Retry once, then check service logs or use manual verification."
-        return "Model unavailable or integrity check failed. Run python run_desktop.py doctor and select a verified run in CODERED_MODEL_RUNS."
+        return "Model unavailable or integrity check failed. Run python run_desktop.py doctor and select a verified run in FRAUD_CASCADE_QML_MODEL_RUNS."
     if status == 404 and legacy:
         if detail == "Unknown model":
-            return "Model not registered. Choose a run listed in CODERED_MODEL_RUNS."
+            return "Model not registered. Choose a run listed in FRAUD_CASCADE_QML_MODEL_RUNS."
         return "Record not found for this account. Reselect the dataset, job or transaction."
     return {
         400: "Check the request format and retry with a sample transaction.",
-        404: "Endpoint missing. Point CODERED_API_URL at the studio FastAPI service and restart Django.",
+        404: "Endpoint missing. Point FRAUD_CASCADE_QML_API_URL at the studio FastAPI service and restart Django.",
         409: "This record has changed. Reopen it and check the current status.",
         413: "Upload too large. Split the CSV into smaller files before retrying.",
         415: "Save the file as a UTF-8 comma-separated CSV and upload it again.",
         429: "Too many requests. Wait briefly and retry.",
-        502: "Backend unreachable. Check CODERED_API_URL and restart FastAPI.",
+        502: "Backend unreachable. Check FRAUD_CASCADE_QML_API_URL and restart FastAPI.",
         504: "Backend timed out. Check service health before retrying.",
     }.get(
         status,
-        f"API request failed (HTTP {status}). Check CODERED_API_URL and the backend logs before retrying.",
+        f"API request failed (HTTP {status}). Check FRAUD_CASCADE_QML_API_URL and the backend logs before retrying.",
     )

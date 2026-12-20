@@ -5,6 +5,7 @@ import time
 from fastapi import Depends, HTTPException, Query, Request
 
 from src.serve.store import CASE_STATUS
+from src.serve.metrics import version_info
 from src.common import SOURCE_ROOT, sha256
 
 
@@ -14,6 +15,13 @@ def saved_record(path):
 
 
 def register_views(app, authenticated):
+    @app.get('/version')
+    def version(request: Request, owner=Depends(authenticated)):
+        with request.app.state.models.borrow() as registry:
+            choices = registry.choices
+            name = 'default' if 'default' in choices else next(iter(choices), None)
+            return version_info(registry.get(name).version if name else None)
+
     def owned_job(store, identity, owner):
         job = store.owned('jobs', identity, owner)
         if job is None:

@@ -9,10 +9,11 @@ from src.serve.schemas import Transaction
 
 
 class Worker:
-    def __init__(self, store, registry):
+    def __init__(self, store, registry, metrics=None):
+        self.metrics = metrics
         self.store, self.registry = store, registry
         try:
-            days = int(os.getenv("CODERED_AUDIT_RETENTION_DAYS", "30"))
+            days = int(os.getenv("FRAUD_CASCADE_QML_AUDIT_RETENTION_DAYS", "30"))
             self.retention = float(days * 86400) if days > 0 else 0
         except (ValueError, OverflowError):
             self.retention = 0
@@ -47,6 +48,8 @@ class Worker:
                 result, events = model.score(Transaction(**json.loads(row['features'])), mode=job['mode'])
                 if not self.store.commit_row(job,row,result,events):
                     return
+                if self.metrics is not None:
+                    self.metrics.scored(job['mode'], result['stage_used'])
             self.store.release(job)
         except Exception as exc:
             report("job_failed", exc, job_id=job["id"])

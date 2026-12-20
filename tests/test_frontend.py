@@ -103,14 +103,14 @@ def test_owner_scoping_filters_empty_results_and_auth(http_backend):
 
 def test_client_fails_closed_without_disclosing_keys(http_backend, monkeypatch):
     request, app, tmp, keys = http_backend
-    monkeypatch.setenv('CODERED_API_URL', 'http://example.com')
+    monkeypatch.setenv('FRAUD_CASCADE_QML_API_URL', 'http://example.com')
     with pytest.raises(APIError):
         Client()
-    monkeypatch.setenv('CODERED_API_URL', 'https://example.com/?key='+keys['alice'])
+    monkeypatch.setenv('FRAUD_CASCADE_QML_API_URL', 'https://example.com/?key='+keys['alice'])
     with pytest.raises(APIError) as error:
         Client()
     assert keys['alice'] not in str(error.value)
-    monkeypatch.delenv('CODERED_API_KEYS')
+    monkeypatch.delenv('FRAUD_CASCADE_QML_API_KEYS')
     at = AppTest.from_file(str(SOURCE_ROOT/'app/streamlit_demo.py')).run()
     assert at.error and not at.exception
     assert all(keys['alice'] not in row.value for row in at.error)

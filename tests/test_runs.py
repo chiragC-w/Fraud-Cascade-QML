@@ -32,7 +32,7 @@ def test_run_root_selected_before_import(tmp_path):
     import os
     result = subprocess.run([sys.executable, "-c",
                              "from src.common import ROOT,CONFIG; print(ROOT); print(CONFIG)"],
-                            env={**os.environ, "CODERED_RUN_ROOT": str(tmp_path)},
+                            env={**os.environ, "FRAUD_CASCADE_QML_RUN_ROOT": str(tmp_path)},
                             capture_output=True, text=True, check=True)
     assert str(tmp_path) in result.stdout
     assert str(tmp_path / "configs/experiment.yaml") in result.stdout

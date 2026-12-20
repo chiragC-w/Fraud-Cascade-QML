@@ -1,0 +1,29 @@
+# Apply last. Keep the base loopback mapping, log rotation and readiness commands.
+x-production: &production
+  restart: unless-stopped
+  pids_limit: 256
+  cpus: 2.0
+  mem_limit: 2g
+  healthcheck:
+    interval: 20s
+    timeout: 12s
+    retries: 3
+
+services:
+  api:
+    <<: *production
+    mem_limit: 4g
+    environment:
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+  portal:
+    <<: *production
+    environment:
+      DESK_PRACTICE: "0"
+      DJANGO_DEBUG: "0"
+      DJANGO_SECRET_KEY: "${DJANGO_SECRET_KEY:?Set a stable Django signing key}"
+      DJANGO_ALLOWED_HOSTS: "${DJANGO_ALLOWED_HOSTS:?Set the portal hostname and loopback hosts}"
+      FRAUD_CASCADE_QML_ALLOW_REMOTE_PORTAL: "${FRAUD_CASCADE_QML_ALLOW_REMOTE_PORTAL:?Confirm authenticated gateway}"
+      DJANGO_TRUST_PROXY_HTTPS: "${DJANGO_TRUST_PROXY_HTTPS:?Confirm HTTPS termination}"
+      DJANGO_CSRF_TRUSTED_ORIGINS: "${DJANGO_CSRF_TRUSTED_ORIGINS:-}"
+      FRAUD_CASCADE_QML_REQUIRE_SECRETS: "${FRAUD_CASCADE_QML_REQUIRE_SECRETS:?Require explicit secrets}"

@@ -1,4 +1,4 @@
-# CodeRed Python lock. Install with python -m pip install --require-hashes -r requirements.txt
+# Fraud-Cascade-QML Python lock. Install with python -m pip install --require-hashes -r requirements.txt
 # Resolved with uv 0.14.0 for Python >=3.11. Keep the portal closure above the divider.
 # Portal and desktop simulator
 annotated-doc==0.0.7 \
@@ -153,6 +153,9 @@ opentelemetry-api==1.46.2 \
 packaging==26.4 \
     --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2 \
     --hash=sha256:c4b671c41ddb9bf26e543c37723610d28fb6bf7affc4da17cf048d419d2c062a
+prometheus-client==0.23.1 \
+    --hash=sha256:6ae8f9081eaaaf153a2e959d2e6c4f4fb57b12ef76c8c7980202f1e57b48b2ce \
+    --hash=sha256:dd1913e6e76b59cfe44e7a4b83e01afc9873c1bdfd2ed8739f1e76aeca115f99
 proxy-tools==0.1.0 ; sys_platform == 'win32' \
     --hash=sha256:ccb3751f529c047e2d8a58440d86b205303cf0fe8146f784d1cbcd94f0a28010
 pycparser==3.12 ; implementation_name != 'PyPy' and sys_platform == 'win32' \

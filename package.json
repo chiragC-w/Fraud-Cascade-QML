@@ -1,0 +1,18 @@
+{
+  "name": "fraud-cascade-qml-portal",
+  "private": true,
+  "scripts": {
+    "lint": "eslint frontend/static frontend/e2e *.config.mjs --max-warnings=0",
+    "format:check": "prettier --check frontend/static/*.js frontend/e2e *.config.mjs package.json",
+    "format": "prettier --write frontend/static/*.js frontend/e2e *.config.mjs package.json",
+    "test:e2e": "playwright test",
+    "screenshots": "playwright test --update-snapshots=all"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.1",
+    "@playwright/test": "1.58.2",
+    "eslint": "9.39.1",
+    "globals": "16.5.0",
+    "prettier": "3.8.3"
+  }
+}

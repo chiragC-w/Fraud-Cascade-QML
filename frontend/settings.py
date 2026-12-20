@@ -18,13 +18,13 @@ from src.observability import portal_log
 
 load_env()
 require_single_worker()
-if enabled("CODERED_REQUIRE_SECRETS") and not os.getenv("DJANGO_SECRET_KEY", "").strip():
-    raise RuntimeError("Set DJANGO_SECRET_KEY explicitly when CODERED_REQUIRE_SECRETS is enabled")
+if enabled("FRAUD_CASCADE_QML_REQUIRE_SECRETS") and not os.getenv("DJANGO_SECRET_KEY", "").strip():
+    raise RuntimeError("Set DJANGO_SECRET_KEY explicitly when FRAUD_CASCADE_QML_REQUIRE_SECRETS is enabled")
 RUN = selected_run()
 REPORTS = (RUN or ROOT) / "reports"
 if "DJANGO_SECRET_KEY" not in os.environ:
     # Direct portal launches can bypass setup or use a pre-upgrade key file.
-    ensure_credentials(principal=os.environ.get("CODERED_UI_PRINCIPAL") or "analyst")
+    ensure_credentials(principal=os.environ.get("FRAUD_CASCADE_QML_UI_PRINCIPAL") or "analyst")
     load_env()
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
 DEBUG = os.getenv("DJANGO_DEBUG", "0") == "1"
@@ -44,17 +44,28 @@ def loopback(host):
         return False
 
 
-if not enabled("CODERED_ALLOW_REMOTE_PORTAL") and not all(map(loopback, ALLOWED_HOSTS)):
+if not enabled("FRAUD_CASCADE_QML_ALLOW_REMOTE_PORTAL") and not all(map(loopback, ALLOWED_HOSTS)):
     portal_log.warning(
         "The portal has no login. Remote hosts require an authenticating reverse proxy. "
         "Staff mode only changes session settings."
     )
 # Only enable behind a proxy that overwrites this header on every request.
-if os.getenv("DJANGO_TRUST_PROXY_HTTPS") == "1":
+PRODUCTION_HTTPS = os.getenv("DJANGO_TRUST_PROXY_HTTPS") == "1"
+if PRODUCTION_HTTPS:
+    DEBUG = False
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_SSL_REDIRECT = True
+    SECURE_HSTS_SECONDS = 31536000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
-API_URL = os.getenv("CODERED_API_URL", "http://127.0.0.1:8000")
+    CSRF_TRUSTED_ORIGINS = [
+        origin.strip()
+        for origin in os.getenv("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",")
+        if origin.strip()
+    ]
+API_URL = os.getenv("FRAUD_CASCADE_QML_API_URL", "http://127.0.0.1:8000")
 API_KEY = os.getenv("STUDIO_API_KEY", "")
 ROOT_URLCONF = "urls"
 INSTALLED_APPS = ["django.contrib.staticfiles"]
@@ -63,6 +74,7 @@ STATICFILES_DIRS = [BASE / "static"]
 STATIC_ROOT = BASE / "collected"
 MIDDLEWARE = [
     "src.observability.RequestMiddleware",
+    "frontend.security.content_security_policy",
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",

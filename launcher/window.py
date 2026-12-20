@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 from typing import Callable
 
-TITLE = "credit card fraud detection run"
+TITLE = "Fraud-Cascade-QML"
 BUTTON_TITLE = "Close Application"
 ICON = Path(__file__).with_name("visa-classic.ico")
 

@@ -1,5 +1,12 @@
-name: CodeRed portal
-on: [push, pull_request]
+name: Fraud-Cascade-QML portal
+on:
+  push:
+    tags-ignore: ["v*"] # release.yml calls this workflow for version tags
+  pull_request:
+  workflow_call:
+    secrets:
+      CODECOV_TOKEN:
+        required: false
 permissions:
   contents: read
 jobs:
@@ -9,10 +16,20 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
+            version: '3.11'
+            python: .venv/bin/python
+          - os: ubuntu-latest
+            version: '3.12'
+            python: .venv/bin/python
+          - os: ubuntu-latest
+            version: '3.13'
+            coverage: true
             python: .venv/bin/python
           - os: macos-latest
+            version: '3.13'
             python: .venv/bin/python
           - os: windows-latest
+            version: '3.13'
             python: .venv/Scripts/python.exe
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
@@ -26,7 +43,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.13'
+          python-version: ${{ matrix.version }}
           cache: pip
           cache-dependency-path: requirements.txt
       - name: Install OpenMP for Apple silicon
@@ -36,16 +53,35 @@ jobs:
         run: PYTHON=python sh setup.sh --setup-only
       - if: runner.os == 'Windows'
         run: ./setup.ps1 -SetupOnly
+      - name: Install development tools
+        run: ${{ matrix.python }} -m pip install -e ".[dev]"
       - name: Lint Python and check deployment formatting
         run: |
-          python -m pip install ruff==0.14.10
-          python -m ruff check --isolated --select E9,F63,F7,F82 .
-          python -m ruff check --isolated launcher/stack.py tests/test_portability.py
-          python -m ruff format --isolated --check launcher/stack.py tests/test_portability.py
+          ${{ matrix.python }} -m ruff check .
+          ${{ matrix.python }} -m ruff check --isolated launcher/stack.py tests/test_portability.py
+          ${{ matrix.python }} -m ruff format --isolated --check launcher/stack.py tests/test_portability.py
+      - name: Measure synthetic training and integration checks
+        if: matrix.coverage
+        run: |
+          .venv/bin/python -m coverage run -m src.run fresh --run-id ci-coverage --synthetic --smoke
+          .venv/bin/python -m coverage run -m src.verify_run --run-id ci-coverage
+          .venv/bin/python -m coverage run -m src.serve.verify_backend --run ci-coverage
+          .venv/bin/python -m coverage combine
       - name: Record all frozen files
         shell: bash
         run: python -m launcher.integrity --all > frozen.sha256
-      - run: ${{ matrix.python }} -m pytest -q
+      - if: ${{ !matrix.coverage }}
+        run: ${{ matrix.python }} -m pytest -q
+      - name: Enforce 80% combined line coverage for src
+        if: matrix.coverage
+        run: .venv/bin/python -m pytest -q --cov --cov-append --cov-report=term-missing --cov-report=xml:coverage.xml --cov-fail-under=80
+      - name: Upload coverage to Codecov
+        if: always() && matrix.coverage && hashFiles('coverage.xml') != ''
+        uses: codecov/codecov-action@v5
+        with:
+          files: coverage.xml
+          disable_search: true
+          token: ${{ secrets.CODECOV_TOKEN }}
       - run: ${{ matrix.python }} frontend/manage.py test
       - run: ${{ matrix.python }} -m django test app.portal.tests --settings=app.portal.settings
       - name: Exercise managed services
@@ -53,6 +89,18 @@ jobs:
           python run_desktop.py start --run demo --no-browser
           python run_desktop.py status
           python -m launcher.smoke
+      - uses: actions/setup-node@v4
+        if: matrix.coverage
+        with:
+          node-version: '22'
+      - name: Check frontend JavaScript and Chromium journey
+        if: matrix.coverage
+        run: |
+          npm install --ignore-scripts
+          npm run lint
+          npm run format:check
+          npx playwright install --with-deps chromium
+          npm run test:e2e
       - name: Check simulator fallback after stopping trained inference
         env:
           DESK_DEMO: "1"
@@ -61,18 +109,18 @@ jobs:
           python run_desktop.py start --no-browser
           python -m launcher.smoke --simulator
       - name: Exercise read-only frozen inference with the native synthetic run
-        if: runner.os == 'Linux'
+        if: matrix.coverage
         shell: bash
         run: |
           python run_desktop.py stop
-          export CODERED_RUN_PATH="$RUNNER_TEMP/demo"
-          cp -R runs/demo "$CODERED_RUN_PATH"
-          chmod -R a+rX "$CODERED_RUN_PATH"
+          export FRAUD_CASCADE_QML_RUN_PATH="$RUNNER_TEMP/demo"
+          cp -R runs/demo "$FRAUD_CASCADE_QML_RUN_PATH"
+          chmod -R a+rX "$FRAUD_CASCADE_QML_RUN_PATH"
           stack=(docker compose -f docker-compose.yml -f docker-compose.frozen.yml)
           trap '"${stack[@]}" down' EXIT
           "${stack[@]}" up --build -d --wait --wait-timeout 180 || { "${stack[@]}" logs; exit 1; }
           python -m launcher.smoke --url http://127.0.0.1:8001
-          diff -qr runs/demo "$CODERED_RUN_PATH"
+          diff -qr runs/demo "$FRAUD_CASCADE_QML_RUN_PATH"
       - name: Stop and check frozen files
         if: always()
         shell: bash
@@ -125,6 +173,8 @@ jobs:
           python-version: '3.13'
       - run: docker compose config --quiet
       - run: docker compose -f docker-compose.yml -f docker-compose.frozen.yml config --quiet
+      - run: docker compose -f docker-compose.yml -f docker-compose.ghcr.yml config --quiet
+      - run: docker compose -f docker-compose.yml -f docker-compose.frozen.yml -f docker-compose.ghcr.yml config --quiet
       - name: Build and start both services
         run: |
           docker compose build

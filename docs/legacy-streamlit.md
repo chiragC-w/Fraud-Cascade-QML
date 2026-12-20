@@ -9,9 +9,9 @@ This optional console uses the separate batch API and its own database. The [man
 A completed **synthetic** run from the [manual research workflow](benchmarks.md#manual-research-workflow) is sufficient; ULB data is optional for opening the app. In PowerShell at the clone root, set these values for the current session only. Never put credentials in files, source control, browser widgets or URLs.
 
 ```powershell
-$env:CODERED_API_KEYS = & .\.venv\Scripts\python.exe -c "import json,secrets; print(json.dumps({'analyst':secrets.token_urlsafe(32)}))"
-$env:CODERED_UI_PRINCIPAL = 'analyst'
-$env:CODERED_MODEL_RUNS = '{"default":"synthetic-check"}'
+$env:FRAUD_CASCADE_QML_API_KEYS = & .\.venv\Scripts\python.exe -c "import json,secrets; print(json.dumps({'analyst':secrets.token_urlsafe(32)}))"
+$env:FRAUD_CASCADE_QML_UI_PRINCIPAL = 'analyst'
+$env:FRAUD_CASCADE_QML_MODEL_RUNS = '{"default":"synthetic-check"}'
 .\.venv\Scripts\Activate.ps1
 .\.venv\Scripts\python.exe -m app.launch --legacy
 ```
@@ -21,7 +21,7 @@ The first command generates a secret without displaying it; the next two select 
 After completing [the ULB benchmark](benchmarks.md#run-the-benchmark), replace the model mapping before launching:
 
 ```powershell
-$env:CODERED_MODEL_RUNS = '{"default":"ulb-20261212-resumable/stratified","temporal":"ulb-20261212-resumable/time_ordered"}'
+$env:FRAUD_CASCADE_QML_MODEL_RUNS = '{"default":"ulb-20261212-resumable/stratified","temporal":"ulb-20261212-resumable/time_ordered"}'
 ```
 
 This selects the two locally generated ULB models. Saved ULB comparisons remain unavailable without these results; Git alone supplies only historical synthetic circuit diagnostics.
@@ -37,12 +37,12 @@ The first runs the backend until stopped; the second belongs in another terminal
 
 | Environment variable | Meaning |
 |---|---|
-| `CODERED_API_KEYS` | Required JSON mapping of principal names to distinct secrets of at least 32 characters. |
-| `CODERED_UI_PRINCIPAL` | UI identity; use `analyst` as above. Required to disambiguate multiple keys. |
-| `CODERED_MODEL_RUNS` | Operator-selected aliases to trusted completed runs inside `runs/`. |
-| `CODERED_API_URL` | UI backend address; default `http://127.0.0.1:8000`. Launcher sets it. HTTP allowed only on loopback; redirects refused. |
-| `CODERED_STORAGE` | Optional runtime state directory; leave unset for `service-data/`. Other source/data/report/run directories are rejected. |
-| `CODERED_RUN_ROOT` | Legacy chosen-run fallback when no model map is set; the run CLI sets it. Leave unset for the commands above. |
+| `FRAUD_CASCADE_QML_API_KEYS` | Required JSON mapping of principal names to distinct secrets of at least 32 characters. |
+| `FRAUD_CASCADE_QML_UI_PRINCIPAL` | UI identity; use `analyst` as above. Required to disambiguate multiple keys. |
+| `FRAUD_CASCADE_QML_MODEL_RUNS` | Operator-selected aliases to trusted completed runs inside `runs/`. |
+| `FRAUD_CASCADE_QML_API_URL` | UI backend address; default `http://127.0.0.1:8000`. Launcher sets it. HTTP allowed only on loopback; redirects refused. |
+| `FRAUD_CASCADE_QML_STORAGE` | Optional runtime state directory; leave unset for `service-data/`. Other source/data/report/run directories are rejected. |
+| `FRAUD_CASCADE_QML_RUN_ROOT` | Legacy chosen-run fallback when no model map is set; the run CLI sets it. Leave unset for the commands above. |
 
 See [frontend](frontend.md) and [backend](backend.md) contracts. Preserve principal names across key rotation to retain access to their stored records.
 

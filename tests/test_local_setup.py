@@ -15,17 +15,17 @@ from src.local_config import ensure_credentials, ensure_env, load_env, selected_
 
 def test_dotenv_shell_priority_and_json(tmp_path):
     (tmp_path / ".env").write_text(
-        "CODERED_API_URL=http://localhost:9001\n"
-        "export CODERED_UI_PRINCIPAL='staff' # local\n"
-        """CODERED_MODEL_RUNS='{"default":"custom"}'\n"""
+        "FRAUD_CASCADE_QML_API_URL=http://localhost:9001\n"
+        "export FRAUD_CASCADE_QML_UI_PRINCIPAL='staff' # local\n"
+        """FRAUD_CASCADE_QML_MODEL_RUNS='{"default":"custom"}'\n"""
         "DJANGO_SECRET_KEY=abc#123\nPATH=ignored\n",
         encoding="utf-8-sig",
     )
-    env = {"CODERED_API_URL": "http://localhost:8123"}
+    env = {"FRAUD_CASCADE_QML_API_URL": "http://localhost:8123"}
     load_env(tmp_path, env)
-    assert env["CODERED_API_URL"] == "http://localhost:8123"
-    assert env["CODERED_UI_PRINCIPAL"] == "staff"
-    assert json.loads(env["CODERED_MODEL_RUNS"]) == {"default": "custom"}
+    assert env["FRAUD_CASCADE_QML_API_URL"] == "http://localhost:8123"
+    assert env["FRAUD_CASCADE_QML_UI_PRINCIPAL"] == "staff"
+    assert json.loads(env["FRAUD_CASCADE_QML_MODEL_RUNS"]) == {"default": "custom"}
     assert env["DJANGO_SECRET_KEY"] == "abc#123"
     assert "PATH" not in env
 
@@ -40,8 +40,8 @@ def test_bad_config_never_prints_secret(tmp_path):
 def test_demo_defaults_are_local_and_keys_are_stable(tmp_path):
     env = {}
     load_env(tmp_path, env)
-    assert env["CODERED_API_URL"] == "http://127.0.0.1:8000"
-    assert json.loads(env["CODERED_MODEL_RUNS"]) == {"default": "demo"}
+    assert env["FRAUD_CASCADE_QML_API_URL"] == "http://127.0.0.1:8000"
+    assert json.loads(env["FRAUD_CASCADE_QML_MODEL_RUNS"]) == {"default": "demo"}
     assert selected_run(tmp_path, env) is None
     ensure_credentials(tmp_path)
     load_env(tmp_path, env)
@@ -52,7 +52,7 @@ def test_demo_defaults_are_local_and_keys_are_stable(tmp_path):
     assert len(env["DJANGO_SECRET_KEY"]) >= 32
     assert env["DJANGO_SECRET_KEY"] != env["STUDIO_API_KEY"]
     assert len(env["STUDIO_API_KEY"]) >= 32
-    assert env["STUDIO_API_KEY"] != json.loads(env["CODERED_API_KEYS"])["analyst"]
+    assert env["STUDIO_API_KEY"] != json.loads(env["FRAUD_CASCADE_QML_API_KEYS"])["analyst"]
     (tmp_path / ".env").write_text("STUDIO_API_KEY=" + ("z" * 64))
     env = {}
     load_env(tmp_path, env)
@@ -65,7 +65,7 @@ def test_completed_demo_selected_and_explicit_run_wins(tmp_path):
         run.mkdir(parents=True)
         (run / "complete.json").write_text("{}")
     assert selected_run(tmp_path, {}) == tmp_path / "runs/demo"
-    assert selected_run(tmp_path, {"CODERED_RUN_ROOT": "runs/real/stratified"}) == run
+    assert selected_run(tmp_path, {"FRAUD_CASCADE_QML_RUN_ROOT": "runs/real/stratified"}) == run
     assert selected_run(tmp_path, {"DESK_DEMO": "1"}) is None
 
 
@@ -74,7 +74,7 @@ def test_completed_demo_selected_and_explicit_run_wins(tmp_path):
 )
 def test_invalid_run_configuration_fails_closed(tmp_path, mapping):
     with pytest.raises(ValueError):
-        selected_run(tmp_path, {"CODERED_MODEL_RUNS": mapping})
+        selected_run(tmp_path, {"FRAUD_CASCADE_QML_MODEL_RUNS": mapping})
 
 
 @pytest.mark.parametrize("minor", [11, 12, 13, 14])
@@ -86,7 +86,7 @@ def test_python_validation(minor, capsys):
 
 
 def test_setup_env_is_private_and_preserves_overrides(tmp_path, monkeypatch):
-    monkeypatch.delenv("CODERED_API_KEYS", raising=False)
+    monkeypatch.delenv("FRAUD_CASCADE_QML_API_KEYS", raising=False)
     template = (Path(__file__).resolve().parents[1] / ".env.example").read_text()
     (tmp_path / ".env.example").write_text(template)
     ensure_env(tmp_path)
@@ -95,28 +95,28 @@ def test_setup_env_is_private_and_preserves_overrides(tmp_path, monkeypatch):
     ensure_credentials(tmp_path)
     env = {}
     load_env(tmp_path, env)
-    assert env["CODERED_UI_PRINCIPAL"] == "analyst"
-    assert set(json.loads(env["CODERED_API_KEYS"])) == {"analyst"}
+    assert env["FRAUD_CASCADE_QML_UI_PRINCIPAL"] == "analyst"
+    assert set(json.loads(env["FRAUD_CASCADE_QML_API_KEYS"])) == {"analyst"}
     assert env["STUDIO_API_KEY"] not in local.read_text()
-    assert env["CODERED_API_URL"] == "http://127.0.0.1:8000"
-    assert json.loads(env["CODERED_MODEL_RUNS"]) == {"default": "demo"}
-    local.write_text("CODERED_UI_PRINCIPAL=previous")
+    assert env["FRAUD_CASCADE_QML_API_URL"] == "http://127.0.0.1:8000"
+    assert json.loads(env["FRAUD_CASCADE_QML_MODEL_RUNS"]) == {"default": "demo"}
+    local.write_text("FRAUD_CASCADE_QML_UI_PRINCIPAL=previous")
     ensure_env(tmp_path)
-    assert local.read_text() == "CODERED_UI_PRINCIPAL=previous"
-    explicit = {"CODERED_UI_PRINCIPAL": "shell", "STUDIO_API_KEY": "secret"}
+    assert local.read_text() == "FRAUD_CASCADE_QML_UI_PRINCIPAL=previous"
+    explicit = {"FRAUD_CASCADE_QML_UI_PRINCIPAL": "shell", "STUDIO_API_KEY": "secret"}
     load_env(tmp_path, explicit)
-    assert explicit["CODERED_UI_PRINCIPAL"] == "shell"
+    assert explicit["FRAUD_CASCADE_QML_UI_PRINCIPAL"] == "shell"
     assert explicit["STUDIO_API_KEY"] == "secret"
 
 
 def test_existing_key_owner_survives_env_creation(tmp_path):
-    (tmp_path / ".env.example").write_text("CODERED_UI_PRINCIPAL=analyst")
+    (tmp_path / ".env.example").write_text("FRAUD_CASCADE_QML_UI_PRINCIPAL=analyst")
     ensure_credentials(tmp_path, principal="local")
     ensure_env(tmp_path)
     env = {}
     load_env(tmp_path, env)
-    assert env["CODERED_UI_PRINCIPAL"] == "local"
-    assert env["CODERED_UI_PRINCIPAL"] in json.loads(env["CODERED_API_KEYS"])
+    assert env["FRAUD_CASCADE_QML_UI_PRINCIPAL"] == "local"
+    assert env["FRAUD_CASCADE_QML_UI_PRINCIPAL"] in json.loads(env["FRAUD_CASCADE_QML_API_KEYS"])
 
 
 @patch("launcher.setup.call")
@@ -213,7 +213,7 @@ def test_legacy_credentials_gain_only_a_stable_signing_key(tmp_path):
     legacy = (
         "STUDIO_API_KEY="
         + "s" * 32
-        + "\nCODERED_API_KEYS="
+        + "\nFRAUD_CASCADE_QML_API_KEYS="
         + json.dumps({"original": "a" * 32})
     ).encode()
     path.write_bytes(legacy)
@@ -222,7 +222,7 @@ def test_legacy_credentials_gain_only_a_stable_signing_key(tmp_path):
     assert upgraded.startswith(legacy + b"\nDJANGO_SECRET_KEY=")
     first = {}
     load_env(tmp_path, first)
-    assert first["CODERED_UI_PRINCIPAL"] == "original"
+    assert first["FRAUD_CASCADE_QML_UI_PRINCIPAL"] == "original"
     assert len(first["DJANGO_SECRET_KEY"]) >= 32
     ensure_credentials(tmp_path)
     again = {}
@@ -242,10 +242,10 @@ def test_legacy_credentials_gain_only_a_stable_signing_key(tmp_path):
         b"invalid",
         b"\xff\xfe",
         b"STUDIO_API_KEY=secret",
-        b"CODERED_API_KEYS=not-json",
-        b"CODERED_API_KEYS={}",
-        b'CODERED_API_KEYS={"a":42}',
-        b'CODERED_API_KEYS={"a":"secret"}',
+        b"FRAUD_CASCADE_QML_API_KEYS=not-json",
+        b"FRAUD_CASCADE_QML_API_KEYS={}",
+        b'FRAUD_CASCADE_QML_API_KEYS={"a":42}',
+        b'FRAUD_CASCADE_QML_API_KEYS={"a":"secret"}',
         b"DJANGO_SECRET_KEY=secret",
         b"DJANGO_SECRET_KEY=",
         b"DJANGO_SECRET_KEY='unterminated",
@@ -259,7 +259,7 @@ def test_bad_private_file_is_rejected_without_leaking_or_replacing_it(tmp_path, 
     if b"=" in bad or bad in {b"duplicate", b"malformed"}:
         values = {
             b"STUDIO_API_KEY": b"s" * 32,
-            b"CODERED_API_KEYS": json.dumps({"a": "k" * 32}).encode(),
+            b"FRAUD_CASCADE_QML_API_KEYS": json.dumps({"a": "k" * 32}).encode(),
             b"DJANGO_SECRET_KEY": b"d" * 32,
         }
         name, sep, value = bad.partition(b"=")

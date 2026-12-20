@@ -25,7 +25,7 @@ def test_frozen_model_is_loaded_before_readiness(monkeypatch, broken, tmp_path):
     if broken:
         model_registry.get.side_effect = ValueError("Invalid manifest")
     monkeypatch.setenv("STUDIO_API_KEY", "x" * 32)
-    monkeypatch.setenv("CODERED_MODEL_RUNS", "{}")
+    monkeypatch.setenv("FRAUD_CASCADE_QML_MODEL_RUNS", "{}")
     monkeypatch.setattr(studio_api, "selected_run", lambda: ROOT / "runs/demo")
     monkeypatch.setattr(registry, "ModelRegistry", Mock(return_value=model_registry))
 
@@ -121,7 +121,7 @@ def test_compose_exposes_only_the_practice_portal():
         assert "runs:/app/runs:ro" in service["volumes"]
         assert "STUDIO_API_KEY" not in service.get("environment", {})
         assert service["healthcheck"]["test"][-1] == "check-" + service["command"][0]
-    assert api["ports"] == ["127.0.0.1:${CODERED_PORT:-8001}:8001"]
+    assert api["ports"] == ["127.0.0.1:${FRAUD_CASCADE_QML_PORT:-8001}:8001"]
     assert "ports" not in portal and portal["network_mode"] == "service:api"
     assert portal["depends_on"]["api"]["condition"] == "service_healthy"
     assert portal["environment"]["DESK_PRACTICE"] == "1"
@@ -137,7 +137,7 @@ def test_frozen_override_only_mounts_existing_read_only_run():
     for service in config["services"].values():
         (mount,) = service["volumes"]
         assert mount["read_only"] and not mount["bind"]["create_host_path"]
-        assert mount["target"] == "/app/" + service["environment"]["CODERED_RUN_ROOT"]
+        assert mount["target"] == "/app/" + service["environment"]["FRAUD_CASCADE_QML_RUN_ROOT"]
 
 
 def test_stack_credential_is_created_only_by_api_and_reused(tmp_path):

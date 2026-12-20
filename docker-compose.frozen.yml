@@ -2,10 +2,10 @@
 x-frozen: &frozen
   environment:
     DESK_DEMO: "0"
-    CODERED_RUN_ROOT: runs/selected
+    FRAUD_CASCADE_QML_RUN_ROOT: runs/selected
   volumes:
     - type: bind
-      source: "${CODERED_RUN_PATH:-./runs/demo}"
+      source: "${FRAUD_CASCADE_QML_RUN_PATH:-./runs/demo}"
       target: /app/runs/selected
       read_only: true
       bind:

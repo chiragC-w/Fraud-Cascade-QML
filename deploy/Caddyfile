@@ -1,0 +1,19 @@
+review.example.org:443 {
+	basic_auth {
+		operator REPLACE_WITH_BCRYPT_HASH
+	}
+	@internal path /ready /ready/*
+	respond @internal 404
+	request_body {
+		max_size 12000000
+	}
+	reverse_proxy 127.0.0.1:8001 {
+		header_up -Authorization
+		header_up -Forwarded
+		header_up X-Forwarded-Proto https
+		header_up X-Request-ID {http.request.uuid}
+		transport http {
+			response_header_timeout 120s
+		}
+	}
+}

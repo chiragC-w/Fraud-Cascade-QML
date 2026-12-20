@@ -57,6 +57,25 @@ DESK_PRACTICE=1 .venv/bin/python run_desktop.py start --run demo --no-browser
 .venv/bin/python -m launcher.integrity --all .venv/frozen.sha256
 ```
 
+## Frontend checks and screenshots
+
+Use Node.js 22 and npm from the repository root after native setup. Start with the desktop stopped.
+
+```sh
+npm install --ignore-scripts
+npx playwright install chromium
+npm run lint
+npm run format:check
+```
+
+Use `npm run format` to apply Prettier. Both checks skip the vendored Chart.js bundle. On Linux, use `npx playwright install --with-deps chromium` if system libraries are missing.
+
+Start the synthetic practice portal in PowerShell with `$env:DESK_PRACTICE='1'` followed by `python run_desktop.py start --run demo --no-browser`. On Linux or macOS use `DESK_PRACTICE=1 .venv/bin/python run_desktop.py start --run demo --no-browser`.
+
+Run `npm run test:e2e`. Playwright reads the launcher URL from `service-data/desktop/state.json` or uses `PORTAL_URL` for an existing practice server on `http://127.0.0.1:PORT`. The test scores a preset, uploads the 40-row synthetic CSV, escalates a case and verifies the filtered download. It writes practice records and leaves documentation images unchanged.
+
+Run `npm run screenshots` to repeat the journey and overwrite the overview, score, why, review, comparison and diagnostics PNGs in `docs/assets/`. Review the images before committing. The GIF stays unchanged. Stop with `python run_desktop.py stop` (`python3` on Unix). In PowerShell run `Remove-Item Env:DESK_PRACTICE` to restore normal startup.
+
 ## Dependency and security checks
 
 The only install lock is `requirements.txt`. Both setup scripts use the same Python bootstrap. For a fresh virtual environment, run `python -m pip install --require-hashes -r requirements.txt` followed by `python -m pip check`. Linux uses the hashed CPU build of PyTorch. Windows pywebview needs the hash-checked proxy-tools source archive. Use the default pip build isolation for it.
@@ -69,7 +88,27 @@ CI runs Bandit at medium severity and above and audits all locked public release
 
 ## Docker deployment
 
-Use Linux containers with Docker Compose v2 or later on Linux, Docker Desktop for macOS, or Docker Desktop in Linux container mode on Windows. Start the engine and confirm that `docker version` shows a server before building. From the repository root run these commands.
+Use Linux containers with Docker Compose on Linux or Docker Desktop on macOS or Windows. Confirm that `docker version` shows a server. Run commands from the repository root.
+
+### Prebuilt GHCR image
+
+Use Compose 2.24.4 or newer. Once published, `ghcr.io/chiragc-w/fraud-cascade-qml:latest` provides the full CPU environment for Linux amd64 and arm64. Docker selects the platform automatically. For a private package, run `docker login ghcr.io` first. To pin a release, set `FRAUD_CASCADE_QML_IMAGE=ghcr.io/chiragc-w/fraud-cascade-qml:v0.1.0` in the project `.env`, substituting an available tag.
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.ghcr.yml pull
+docker compose -f docker-compose.yml -f docker-compose.ghcr.yml up --no-build -d --wait --wait-timeout 180
+```
+
+Open [the simulator](http://127.0.0.1:8001/). Stop it with `docker compose -f docker-compose.yml -f docker-compose.ghcr.yml down`. Both deployment methods use the same named volumes and runtime settings. Keep credentials out of build arguments and images.
+
+For [frozen inference](#optional-frozen-inference), stop the simulator, set `FRAUD_CASCADE_QML_RUN_PATH` as described below and use the downloaded image for both services. Keep the GHCR override last.
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.frozen.yml -f docker-compose.ghcr.yml up --no-build -d --wait --wait-timeout 180
+docker compose -f docker-compose.yml -f docker-compose.frozen.yml -f docker-compose.ghcr.yml down
+```
+
+### Local build
 
 ```sh
 docker compose config --quiet
@@ -88,13 +127,37 @@ docker compose down
 ### Network, settings and storage
 
 * Django and its single batch worker run in `portal`. FastAPI runs in `api`. The containers share a network namespace so the client can use private loopback at port 8000. Compose publishes **only** `127.0.0.1:8001` through the namespace owner, `api`. Keep the research portal local and run one replica per service.
-* Set `CODERED_PORT` in the shell or the project `.env` if port 8001 is busy. Optional positive `DESK_AMOUNT_LIMIT` and `DESK_FEATURE_LIMIT` values configure manual checks. Re-run `docker compose up -d --wait` after changes. Compose passes only selected settings. Desktop API keys, model mappings and the host `.env` file are excluded from the image.
+* Set `FRAUD_CASCADE_QML_PORT` in the shell or the project `.env` if port 8001 is busy. Optional positive `DESK_AMOUNT_LIMIT` and `DESK_FEATURE_LIMIT` values configure manual checks. Re-run `docker compose up -d --wait` after changes. Compose passes only selected settings. Desktop API keys, model mappings and the host `.env` file are excluded from the image.
 * Both services run as UID/GID 10001 with read-only root filesystems. The named `workspace` volume stores practice records at `/app/service-data/desktop`. Studio stores derived explanation results in its own `explanation-cache` volume. The API initializes a random key in the private `credentials` volume. Django mounts it read-only. Restrict Docker access to trusted operators. The `runs` volume is read-only. `docker compose down` retains these volumes. Adding `-v` deletes them, including saved cases.
 * The API health check calls authenticated metadata to verify model availability. Portal health requires Django readiness and FastAPI health. If startup fails, inspect the service logs and check access to the mounted directories for UID 10001. Container logs rotate at 10 MB with three files per service.
 
+### Signed synthetic demo
+
+Skip local training with `demo-run.tar.zst` from [GitHub Releases](https://github.com/chiragC-w/Fraud-Cascade-QML/releases). It contains **synthetic demo data only** and no real ULB data. The Cosign bundle includes the archive signature and signing certificate.
+
+From the matching checkout, use Bash with GitHub CLI, Cosign 3, GNU tar, zstd and sha256sum. Set `tag` to a trusted release offering all three files. The commands create a new directory outside the checkout and leave existing frozen runs intact.
+
+```bash
+read -rp 'Release tag (including v): ' tag
+repo=chiragC-w/Fraud-Cascade-QML
+dest=$(mktemp -d "$HOME/fraud-cascade-qml-demo.XXXXXXXX") && (
+  cd "$dest" || exit 1
+  gh release download "$tag" --repo "$repo" --pattern 'demo-run.tar.zst*' || exit 1
+  cosign verify-blob --bundle demo-run.tar.zst.sigstore.json \
+    --certificate-identity "https://github.com/$repo/.github/workflows/release.yml@refs/tags/$tag" \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com demo-run.tar.zst || exit 1
+  sha256sum demo-run.tar.zst | cmp - demo-run.tar.zst.sha256 || exit 1
+  tar --zstd -xf demo-run.tar.zst || exit 1
+  test -f demo/complete.json || exit 1
+  chmod -R a+rX demo
+) && export FRAUD_CASCADE_QML_RUN_PATH="$dest/demo" FRAUD_CASCADE_QML_IMAGE="ghcr.io/chiragc-w/fraud-cascade-qml:$tag"
+```
+
+Stop on any error. After success, use the [prebuilt frozen Compose command](#prebuilt-ghcr-image) in the same shell. Save both exported values in the project `.env` for later sessions if needed.
+
 ### Optional frozen inference
 
-Stop the simulator first. Use only trusted completed experiments because model loading deserializes artifacts. Set `CODERED_RUN_PATH` to the directory containing `complete.json` in your shell or `.env`. It defaults to `./runs/demo`. The override mounts only that directory read-only under the container alias `runs/selected`. Missing directories cause startup to fail. The backend image installs the full CPU dependencies while the portal stays lightweight. No training runs during image build or startup.
+Stop the simulator first. Use only trusted completed experiments because model loading deserializes artifacts. Set `FRAUD_CASCADE_QML_RUN_PATH` to the directory containing `complete.json` in your shell or `.env`. It defaults to `./runs/demo`. The override mounts only that directory read-only under the container alias `runs/selected`. Missing directories cause startup to fail. The backend image installs the full CPU dependencies while the portal stays lightweight. No training runs during image build or startup.
 
 ```sh
 docker compose -f docker-compose.yml -f docker-compose.frozen.yml up --build -d --wait --wait-timeout 180
@@ -109,15 +172,15 @@ GitHub Actions runs native setup, Ruff, pytest, both Django suites and artifact 
 
 ## Backend operations
 
-Both FastAPI services expose public `GET /healthz` and `GET /readyz` alongside the original `/health`. Use the FastAPI URL printed by `run_desktop.py status`. In Compose the API stays private. Readiness returns HTTP 503 for unavailable dependencies. Set `CODERED_RATE_LIMIT=60/minute` to control write traffic. Authenticated `POST /reload` refreshes models without restarting the server. See [backend controls](backend.md#probes-limits-and-reload) for key selection, error correlation and limits.
+Both FastAPI services expose public `GET /healthz` and `GET /readyz` alongside the original `/health`. Use the FastAPI URL printed by `run_desktop.py status`. In Compose the API stays private. Readiness returns HTTP 503 for unavailable dependencies. Set `FRAUD_CASCADE_QML_RATE_LIMIT=60/minute` to control write traffic. Authenticated `POST /reload` refreshes models without restarting the server. See [backend controls](backend.md#probes-limits-and-reload) for key selection, error correlation and limits.
 
 ## Optional local configuration
 
-The launcher, Django and FastAPI load the repository's `.env` automatically. Setup creates `.env` once. Edit that file for local overrides and restart the app. Fresh installs default to `CODERED_API_URL=http://127.0.0.1:8000`, `CODERED_MODEL_RUNS={"default":"demo"}` and `CODERED_UI_PRINCIPAL=analyst`. Existing single-key accounts retain their original owner. Use one literal assignment per line. Exported values take precedence over the same keys in the file, followed by generated credentials in `service-data/desktop/.credentials.env`. Both secret files are ignored by Git. Protect them from other users and cloud sync. The desktop always binds locally, uses the actual managed port internally, and disables Django debug output.
+The launcher, Django and FastAPI load the repository's `.env` automatically. Setup creates `.env` once. Edit that file for local overrides and restart the app. Fresh installs default to `FRAUD_CASCADE_QML_API_URL=http://127.0.0.1:8000`, `FRAUD_CASCADE_QML_MODEL_RUNS={"default":"demo"}` and `FRAUD_CASCADE_QML_UI_PRINCIPAL=analyst`. Existing single-key accounts retain their original owner. Use one literal assignment per line. Exported values take precedence over the same keys in the file, followed by generated credentials in `service-data/desktop/.credentials.env`. Both secret files are ignored by Git. Protect them from other users and cloud sync. The desktop always binds locally, uses the actual managed port internally, and disables Django debug output.
 
 Setup generates a persistent `DJANGO_SECRET_KEY`. If a valid older credentials file lacks that key, setup or a portal launch without an override adds it while preserving existing API keys. Invalid private files stop startup with recovery instructions. Restore a trusted copy to keep existing credentials. Signed sessions survive restarts with the same signing key, but CSV previews remain in memory and must be reloaded after a restart.
 
-Explicit `--run` selects the model for a desktop launch. Otherwise `CODERED_RUN_ROOT` takes precedence over the default entry in `CODERED_MODEL_RUNS`, which defaults to `{"default":"demo"}`. The normal trained demo has a **Demo / Synthetic Data** banner and a verified model version. A completed ULB run displays **Real ULB Data**. Missing or invalid explicitly selected runs raise an error. When the demo has never been created, `python run_desktop.py start` can launch the lightweight simulator using only desktop packages. Set `DESK_DEMO=1` to explicitly use that simulator. Restart after configuration changes.
+Explicit `--run` selects the model for a desktop launch. Otherwise `FRAUD_CASCADE_QML_RUN_ROOT` takes precedence over the default entry in `FRAUD_CASCADE_QML_MODEL_RUNS`, which defaults to `{"default":"demo"}`. The normal trained demo has a **Demo / Synthetic Data** banner and a verified model version. A completed ULB run displays **Real ULB Data**. Missing or invalid explicitly selected runs raise an error. When the demo has never been created, `python run_desktop.py start` can launch the lightweight simulator using only desktop packages. Set `DESK_DEMO=1` to explicitly use that simulator. Restart after configuration changes.
 
 On Windows, install the Microsoft Edge WebView2 Runtime if it is missing. Run this once from the repository in PowerShell. Running it again updates the start shortcut and removes this installation's old stop shortcut.
 
@@ -125,7 +188,7 @@ On Windows, install the Microsoft Edge WebView2 Runtime if it is missing. Run th
 .\Install-Desktop.ps1
 ```
 
-Double-click **CodeRed start** to open the Windows app in its own WebView2 window. The floating **×** stays above other windows near the bottom-right of the app monitor's work area. Click it once, use the title-bar close button or press Alt+F4 in the app to shut down both services and dismiss the overlay. Save any edits first. Minimized windows remain open. Start again to restore the existing window. Other browser tabs are independent and closing one has no effect on the desktop app.
+Double-click **Fraud-Cascade-QML start** to open the Windows app in its own WebView2 window. The floating **×** stays above other windows near the bottom-right of the app monitor's work area. Click it once, use the title-bar close button or press Alt+F4 in the app to shut down both services and dismiss the overlay. Save any edits first. Minimized windows remain open. Start again to restore the existing window. Other browser tabs are independent and closing one has no effect on the desktop app.
 
 On macOS and Linux the CLI uses the default browser. The native overlay and automatic window shutdown are Windows features. Use `python3 run_desktop.py stop` on these platforms. On Windows, `--no-browser` starts the services without a window or overlay. Use the start shortcut to attach a window later or use the CLI stop command below.
 
@@ -143,7 +206,7 @@ Use `--no-browser` for scripted startup. The doctor command installs missing des
 
 Open **Getting started** on Overview. The three checks use the built-in synthetic samples, the current service and run verification, and saved scores in this workspace. **Load a sample transaction** fills the form without submitting it. Select **Score transaction** and return to Overview to see completion. Manual checks do not count as model scores.
 
-If a CSV fails validation, follow the row and column guidance or download the synthetic CSV from the error panel. For an access error, check that Django and FastAPI use the same `STUDIO_API_KEY`, then restart both. The legacy console uses `CODERED_API_KEYS` and `CODERED_UI_PRINCIPAL`. Never paste credentials into a transaction. Use **Recheck service** after recovery. For a model mismatch, run `python run_desktop.py doctor` and select the same verified run in both services.
+If a CSV fails validation, follow the row and column guidance or download the synthetic CSV from the error panel. For an access error, check that Django and FastAPI use the same `STUDIO_API_KEY`, then restart both. The legacy console uses `FRAUD_CASCADE_QML_API_KEYS` and `FRAUD_CASCADE_QML_UI_PRINCIPAL`. Never paste credentials into a transaction. Use **Recheck service** after recovery. For a model mismatch, run `python run_desktop.py doctor` and select the same verified run in both services.
 
 The desktop shortcut, `python run_desktop.py start` and `python -m app.launch` open the same Django portal. Use the one app URL printed at startup. Overview & demo, single scoring, uploads, live batches, review, model comparison, circuit diagnostics and export share one workspace per model version. Both automated scoring paths use the same server-side client and model version check. No Streamlit server or second browser tab is needed.
 
@@ -198,7 +261,7 @@ Open [the studio](http://127.0.0.1:8001/). Stop each terminal with Ctrl+C. For U
 * **Overview** compares the reported manifest ID with the verified registry version from authenticated `/metadata`. The registry verifies artifacts at startup and refreshes them on an authorized reload. The Django suite badge reads the last full local run from `.verification/django-tests.json`.
 * **Scoring** posts `Time`, `Amount` and a 28-number `V` array through Django to authenticated `/score`. JSON import also accepts V1 through V28. The four constructed demo inputs target the stratified ULB run. Other models can route differently. The adapter requests the intermediate classical probability separately for combined decisions. Latency covers the original cascade call.
 * **Benchmarks** reads `results.json` and optional `test_score_evidence.npz`. Charts group tied scores, keep every recall change and sample additional operating points. Cost sums missed fraud amounts and false alarm fees. Absent evidence leaves only saved summary metrics.
-* **Kernel & audit** reads run-local circuit and selection reports plus the repository audit. Optional `pca_variance.json` and `kernel_matrix.json` accept an `explained_variance_ratio` array and a numeric `matrix` respectively. These are optional display formats. The supplied reports lack these arrays. Never edit a frozen run to fill missing panels.
+* **Kernel & audit** reads run-local circuit and selection reports. For release checks, see the [v0.1.0 release notes](releases/v0.1.0.md) and [platform verification report](platform-verification.md). Optional `pca_variance.json` and `kernel_matrix.json` accept an `explained_variance_ratio` array and a numeric `matrix` respectively. These are optional display formats. The supplied reports lack these arrays. Never edit a frozen run to fill missing panels.
 
 Keep both development servers local. The studio has no end-user authentication and displays run reports to anyone who can reach it. For deployment configure `DJANGO_DEBUG=0`, a stable `DJANGO_SECRET_KEY`, comma-separated `DJANGO_ALLOWED_HOSTS`, authenticated access, HTTPS and static file serving. The existing batch service and Streamlit workflow remain available separately in [the legacy guide](legacy-streamlit.md).
 

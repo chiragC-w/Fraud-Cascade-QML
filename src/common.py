@@ -14,7 +14,7 @@ import numpy as np
 import yaml
 
 SOURCE_ROOT = Path(__file__).resolve().parents[1]
-ROOT = Path(os.environ.get("CODERED_RUN_ROOT", SOURCE_ROOT)).resolve()
+ROOT = Path(os.environ.get("FRAUD_CASCADE_QML_RUN_ROOT", SOURCE_ROOT)).resolve()
 CONFIG = ROOT / "configs" / "experiment.yaml"
 PACKAGES = ("numpy", "pandas", "scikit-learn", "imbalanced-learn", "xgboost", "torch", "qiskit", "qiskit-aer", "qiskit-machine-learning", "matplotlib", "seaborn", "fastapi", "uvicorn", "pydantic", "PyYAML", "streamlit", "pytest")
 

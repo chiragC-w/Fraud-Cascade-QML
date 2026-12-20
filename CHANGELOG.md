@@ -6,15 +6,16 @@
 
 - Added keyboard-accessible hover and focus help cards across the studio and managed portal, covering scores, routing bands, review states, metrics, provenance and export contents.
 - Added `DELETE /datasets/{dataset_id}` to remove an owner's dataset, scores, reviews, jobs and retry keys atomically; queued or running jobs block deletion with HTTP 409.
-- Added `CODERED_AUDIT_RETENTION_DAYS` (default 30 days) and hourly audit pruning by the historical worker, plus `CODERED_AUTH_AUDIT_LIMIT` (default 3 per client and window) for failed key attempts.
-- Added `CODERED_TRUSTED_PROXIES` for anonymous rate-limit identity behind a trusted reverse proxy, and a single-worker guard that rejects `WEB_CONCURRENCY` or `UVICORN_WORKERS` above 1 unless `CODERED_ALLOW_MULTI_WORKER=1`.
-- Added `CODERED_REQUIRE_SECRETS=1` to require an explicit stable `DJANGO_SECRET_KEY`, and a startup warning when `DJANGO_ALLOWED_HOSTS` includes non-loopback hosts without `CODERED_ALLOW_REMOTE_PORTAL=1`.
+- Added `FRAUD_CASCADE_QML_AUDIT_RETENTION_DAYS` (default 30 days) and hourly audit pruning by the historical worker, plus `FRAUD_CASCADE_QML_AUTH_AUDIT_LIMIT` (default 3 per client and window) for failed key attempts.
+- Added `FRAUD_CASCADE_QML_TRUSTED_PROXIES` for anonymous rate-limit identity behind a trusted reverse proxy, and a single-worker guard that rejects `WEB_CONCURRENCY` or `UVICORN_WORKERS` above 1 unless `FRAUD_CASCADE_QML_ALLOW_MULTI_WORKER=1`.
+- Added `FRAUD_CASCADE_QML_REQUIRE_SECRETS=1` to require an explicit stable `DJANGO_SECRET_KEY`, and a startup warning when `DJANGO_ALLOWED_HOSTS` includes non-loopback hosts without `FRAUD_CASCADE_QML_ALLOW_REMOTE_PORTAL=1`.
 - Added `make lint`, `make security` and `make ci` targets.
 
 ### Changed
 
+- Renamed the project to **Fraud-Cascade-QML**. Environment variables now use the `FRAUD_CASCADE_QML_` prefix, the Windows shortcut is **Fraud-Cascade-QML start**, the systemd unit is `fraud-cascade-qml.service`, and the container image path is `ghcr.io/chiragc-w/fraud-cascade-qml`.
 - `make serve` now binds `127.0.0.1` instead of all interfaces.
-- Historical uploads delete their temporary CSV after ingestion or rejection; `CODERED_RATE_LIMIT` also covers authenticated reads of `/audit`, `/jobs/{job_id}/scores`, `/datasets/{dataset_id}` and `/transactions/{transaction_id}/explanation`.
+- Historical uploads delete their temporary CSV after ingestion or rejection; `FRAUD_CASCADE_QML_RATE_LIMIT` also covers authenticated reads of `/audit`, `/jobs/{job_id}/scores`, `/datasets/{dataset_id}` and `/transactions/{transaction_id}/explanation`.
 - Corrected stale repository links and replaced machine-specific paths in documentation.
 
 ### Fixed

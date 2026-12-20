@@ -1,4 +1,4 @@
-"""CodeRed console: python -m streamlit run app/streamlit_demo.py."""
+"""Fraud-Cascade-QML console: python -m streamlit run app/streamlit_demo.py."""
 import json
 import uuid
 import hashlib
@@ -85,7 +85,7 @@ def upload_page(client):
     st.dataframe(pd.DataFrame([{'transaction_id': row['transaction_id'], **row['features'], 'uploaded_label': row['label']} for row in record['preview']]), hide_index=True)
     models = client.request('/models')['models']
     if not models:
-        st.warning('No frozen model runs are configured. Set CODERED_MODEL_RUNS in the backend environment.')
+        st.warning('No frozen model runs are configured. Set FRAUD_CASCADE_QML_MODEL_RUNS in the backend environment.')
         return
     model = st.selectbox('Frozen model', models)
     quantum = st.checkbox('Opt in to quantum cascade research mode', value=False)
@@ -294,12 +294,12 @@ def export_page(client):
         st.session_state['export_snapshot'] = {'job_id': job['id'], 'payload': json.dumps(report, indent=2).encode()}
     snapshot = st.session_state.get('export_snapshot')
     if snapshot and snapshot['job_id'] == job['id']:
-        st.download_button('Download audit report', data=snapshot['payload'], file_name='codered-' + job['id'] + '.json', mime='application/json')
+        st.download_button('Download audit report', data=snapshot['payload'], file_name='fraud-cascade-qml-' + job['id'] + '.json', mime='application/json')
         st.caption('This is a fixed snapshot. Prepare again to include later scores or reviews.')
 
 
 def main():
-    st.set_page_config(page_title='CodeRed research console', layout='wide')
+    st.set_page_config(page_title='Fraud-Cascade-QML research console', layout='wide')
     st.markdown('''<style>
         .stApp {background: #f7f8fc; color: #17233b;}
         .block-container {max-width: 1220px; padding-top: 2rem;}
@@ -311,7 +311,7 @@ def main():
             border-radius: 12px; padding: 1rem; box-shadow: 0 3px 12px #17233b0a;}
         div.stButton > button[kind="primary"] {background: #b42335; border-color: #b42335;}
     </style>''', unsafe_allow_html=True)
-    st.title('CodeRed')
+    st.title('Fraud-Cascade-QML')
     st.caption('Fraud detection research console  ·  Dataset scoring and analyst review')
     st.warning('Research prototype; not validated for operational use')
     st.caption('Data provenance is shown with each selected dataset or saved research result. No data is selected on the upload screen until a dataset is available.')

@@ -98,18 +98,18 @@ def request(path: str, payload: dict | None = None) -> dict:
         raise error(api_message(status_code, body)) from None
     except httpx.TimeoutException:
         raise ServiceError(
-            "FastAPI timed out. Check the service is running at CODERED_API_URL and retry."
+            "FastAPI timed out. Check the service is running at FRAUD_CASCADE_QML_API_URL and retry."
         ) from None
     except httpx.RequestError:
         raise ServiceError(
-            "FastAPI offline. Start FastAPI, check CODERED_API_URL and retry."
+            "FastAPI offline. Start FastAPI, check FRAUD_CASCADE_QML_API_URL and retry."
         ) from None
     except (ValueError, httpx.InvalidURL):
         raise ServiceError(
-            "Check CODERED_API_URL and use a valid STUDIO_API_KEY without spaces or line breaks."
+            "Check FRAUD_CASCADE_QML_API_URL and use a valid STUDIO_API_KEY without spaces or line breaks."
         ) from None
     raise ServiceError(
-        "Expected JSON. Check CODERED_API_URL points to the studio FastAPI service."
+        "Expected JSON. Check FRAUD_CASCADE_QML_API_URL points to the studio FastAPI service."
     )
 
 

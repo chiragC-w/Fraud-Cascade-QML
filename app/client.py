@@ -23,8 +23,8 @@ class NoRedirect(HTTPRedirectHandler):
 class Client:
     def __init__(self):
         try:
-            keys = json.loads(os.environ.get('CODERED_API_KEYS', '{}'))
-            principal = os.environ.get('CODERED_UI_PRINCIPAL')
+            keys = json.loads(os.environ.get('FRAUD_CASCADE_QML_API_KEYS', '{}'))
+            principal = os.environ.get('FRAUD_CASCADE_QML_UI_PRINCIPAL')
             if not isinstance(keys, dict) or not keys or (not principal and len(keys) != 1):
                 raise ValueError()
             principal = principal or next(iter(keys))
@@ -33,9 +33,9 @@ class Client:
                 raise ValueError()
             self._key = key
         except (ValueError, KeyError, TypeError):
-            raise APIError('Set CODERED_API_KEYS to a JSON map of principals to keys of at least 32 characters. Select a matching CODERED_UI_PRINCIPAL.') from None
+            raise APIError('Set FRAUD_CASCADE_QML_API_KEYS to a JSON map of principals to keys of at least 32 characters. Select a matching FRAUD_CASCADE_QML_UI_PRINCIPAL.') from None
         try:
-            self.base = os.environ.get('CODERED_API_URL', 'http://127.0.0.1:8000').rstrip('/')
+            self.base = os.environ.get('FRAUD_CASCADE_QML_API_URL', 'http://127.0.0.1:8000').rstrip('/')
             url = urlsplit(self.base)
             if url.port == 0 or url.username or url.password or url.query or url.fragment or url.path or not url.hostname:
                 raise ValueError()
@@ -43,7 +43,7 @@ class Client:
                 raise ValueError()
             self.principal = principal
         except (ValueError, KeyError, TypeError):
-            raise APIError('Set CODERED_API_URL to a local HTTP or trusted HTTPS origin without credentials, path or query.') from None
+            raise APIError('Set FRAUD_CASCADE_QML_API_URL to a local HTTP or trusted HTTPS origin without credentials, path or query.') from None
 
     def request(self, path, body=None, *, raw=None, params=None, idempotency_key=None):
         if params:
@@ -65,9 +65,9 @@ class Client:
         except TimeoutError:
             raise APIError('Request timed out. Check the job status before resubmitting.') from None
         except (URLError, OSError):
-            raise APIError('Cannot reach the backend. Start the legacy service and check CODERED_API_URL.') from None
+            raise APIError('Cannot reach the backend. Start the legacy service and check FRAUD_CASCADE_QML_API_URL.') from None
         except (ValueError, RecursionError):
-            raise APIError('Check CODERED_API_URL and the API key format. The client expected a JSON response.') from None
+            raise APIError('Check FRAUD_CASCADE_QML_API_URL and the API key format. The client expected a JSON response.') from None
 
 
 def comparison_rows(result):

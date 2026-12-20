@@ -41,7 +41,6 @@ def report(name: str) -> dict:
 
 def logs() -> dict[str, str]:
     return {
-        "Audit · docs/audit.md": read(settings.ROOT / "docs/audit.md"),
         **{p.name: read(p) for p in sorted(settings.REPORTS.glob("*.json"))},
     }
 

@@ -28,12 +28,12 @@ def main():
     from src.common import SOURCE_ROOT
 
     if args.api_port is None:
-        endpoint = urlsplit(os.environ['CODERED_API_URL'])
+        endpoint = urlsplit(os.environ['FRAUD_CASCADE_QML_API_URL'])
         if endpoint.scheme != 'http' or endpoint.hostname not in ('127.0.0.1', 'localhost'):
             parser.error('The legacy launcher starts a local HTTP server. For an external API, run the Streamlit client directly.')
         args.api_port = endpoint.port or 8000
     else:
-        os.environ['CODERED_API_URL'] = f'http://127.0.0.1:{args.api_port}'
+        os.environ['FRAUD_CASCADE_QML_API_URL'] = f'http://127.0.0.1:{args.api_port}'
     if args.ui_port is None:
         args.ui_port = 8501
     if not all(1 <= port <= 65535 for port in (args.api_port, args.ui_port)) or args.api_port == args.ui_port:

@@ -1,0 +1,22 @@
+groups:
+  - name: fraud-cascade-qml
+    rules:
+      - alert: FraudCascadeQMLScrapeFailed
+        expr: up{job="fraud-cascade-qml"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "Cannot scrape {{ $labels.instance }}"
+      - alert: FraudCascadeQMLHighErrorRate
+        expr: |
+          sum by (instance) (rate(fraud_cascade_qml_http_requests_total{job="fraud-cascade-qml",status=~"5..",route!~"/(metrics|healthz|readyz)"}[5m]))
+          / sum by (instance) (rate(fraud_cascade_qml_http_requests_total{job="fraud-cascade-qml",route!~"/(metrics|healthz|readyz)"}[5m])) > 0.05
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Over 5% application errors on {{ $labels.instance }}"
+      - alert: FraudCascadeQMLQuantumFallbacks
+        expr: increase(fraud_cascade_qml_quantum_fallbacks_total{job="fraud-cascade-qml"}[10m]) >= 5
+        labels: {severity: warning}
+        annotations:
+          summary: "Repeated quantum fallbacks on {{ $labels.instance }}"

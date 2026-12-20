@@ -48,10 +48,10 @@ def http_backend(tmp_path,monkeypatch):
     from src.serve import backend
     monkeypatch.setattr(backend,'ModelRegistry',FakeRegistry)
     keys={'alice':secrets.token_urlsafe(32),'bob':secrets.token_urlsafe(32)}
-    monkeypatch.setenv('CODERED_API_KEYS',json.dumps(keys))
-    monkeypatch.setenv('CODERED_STORAGE',str(tmp_path/'service'))
-    monkeypatch.setenv('CODERED_MODEL_RUNS','{}')
-    monkeypatch.delenv('CODERED_RUN_ROOT',raising=False)
+    monkeypatch.setenv('FRAUD_CASCADE_QML_API_KEYS',json.dumps(keys))
+    monkeypatch.setenv('FRAUD_CASCADE_QML_STORAGE',str(tmp_path/'service'))
+    monkeypatch.setenv('FRAUD_CASCADE_QML_MODEL_RUNS','{}')
+    monkeypatch.delenv('FRAUD_CASCADE_QML_RUN_ROOT',raising=False)
     app=create_app()
     sock=socket.socket();sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
     server=uvicorn.Server(uvicorn.Config(app,log_level='error',ws='none'))
@@ -60,8 +60,8 @@ def http_backend(tmp_path,monkeypatch):
         if server.started:break
         time.sleep(.05)
     assert server.started
-    monkeypatch.setenv('CODERED_API_URL',f'http://127.0.0.1:{port}')
-    monkeypatch.setenv('CODERED_UI_PRINCIPAL','alice')
+    monkeypatch.setenv('FRAUD_CASCADE_QML_API_URL',f'http://127.0.0.1:{port}')
+    monkeypatch.setenv('FRAUD_CASCADE_QML_UI_PRINCIPAL','alice')
     def request(path,body=None,owner='alice',content_type='application/json',method=None,key=None):
         data=body if isinstance(body,bytes) else json.dumps(body).encode() if body is not None else None
         headers={'Content-Type':content_type}
@@ -239,12 +239,12 @@ def test_registry_preserves_frozen_float32_cascade_rounding():
 
 def test_missing_environment_keys_fail_closed(tmp_path,monkeypatch):
     import asyncio
-    monkeypatch.delenv('CODERED_API_KEYS',raising=False)
+    monkeypatch.delenv('FRAUD_CASCADE_QML_API_KEYS',raising=False)
     app=create_app()
     async def startup():
         async with app.router.lifespan_context(app):
             pytest.fail('Started without keys')
-    with pytest.raises(RuntimeError,match='CODERED_API_KEYS'):
+    with pytest.raises(RuntimeError,match='FRAUD_CASCADE_QML_API_KEYS'):
         asyncio.run(startup())
 
 def test_local_explanation(http_backend, monkeypatch):

@@ -59,7 +59,7 @@ def portal() -> None:
     os.environ.update(
         DJANGO_SETTINGS_MODULE="app.portal.settings",
         DJANGO_DEBUG="0",
-        CODERED_API_URL=API,
+        FRAUD_CASCADE_QML_API_URL=API,
         DESK_INSTANCE=secrets.token_hex(16),
     )
     app = StaticFilesHandler(get_wsgi_application())
@@ -72,6 +72,8 @@ def portal() -> None:
         app,
         host="0.0.0.0",  # Container listener, Compose publishes on loopback.  # nosec B104
         port=8001,
+        # Waitress strips proxy headers. The trusted edge serves HTTPS only.
+        url_scheme="https" if os.getenv("DJANGO_TRUST_PROXY_HTTPS") == "1" else "http",
         threads=8,
         max_request_body_size=12_000_000,
     )

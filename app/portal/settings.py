@@ -3,6 +3,7 @@
 import sys
 from pathlib import Path
 
+# Inherit the production HTTPS branch and CSP middleware for all managed routes.
 from frontend.settings import *
 from frontend.settings import BASE, TEMPLATES
 

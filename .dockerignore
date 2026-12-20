@@ -3,7 +3,6 @@
 !requirements.txt
 !run_desktop.py
 !studio_api.py
-!docs/audit.md
 !src/**/*.py
 !launcher/*.py
 !app/portal/**/*.py

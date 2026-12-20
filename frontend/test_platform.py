@@ -103,7 +103,7 @@ class DesktopTests(SimpleTestCase):
                 "services.scoring_client.status",
                 side_effect=RuntimeError("sensitive-value"),
             ),
-            self.assertLogs("codered.portal", level="INFO") as logs,
+            self.assertLogs("fraud_cascade_qml.portal", level="INFO") as logs,
         ):
             response = Client(raise_request_exception=False).get(
                 "/score/?credential=sensitive-value", HTTP_X_REQUEST_ID="failure-17"
@@ -140,7 +140,7 @@ class DesktopTests(SimpleTestCase):
             tempfile.TemporaryDirectory() as directory,
             patch("studio_api.workspace_db", return_value=Path(directory) / "desk.db"),
             TestClient(studio_api.app) as client,
-            self.assertLogs("codered", level="INFO") as logs,
+            self.assertLogs("fraud_cascade_qml", level="INFO") as logs,
         ):
 
             def forward(method, url, **kwargs):
@@ -160,7 +160,7 @@ class DesktopTests(SimpleTestCase):
         events = [json.loads(record.getMessage()) for record in logs.records]
         grouped = [e for e in events if e["request_id"] == "edge-17"]
         self.assertEqual(
-            {e["logger"] for e in grouped}, {"codered.portal", "codered.service"}
+            {e["logger"] for e in grouped}, {"fraud_cascade_qml.portal", "fraud_cascade_qml.service"}
         )
         self.assertTrue(
             {"/health", "/metadata", "/score/"} <= {e["endpoint"] for e in grouped}

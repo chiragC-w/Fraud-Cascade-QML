@@ -40,12 +40,12 @@ def test_only_safe_messages(status, detail, expected):
 
 
 def test_legacy_error_body(monkeypatch):
-    monkeypatch.setenv("CODERED_API_KEYS", json.dumps({"demo": "z" * 32}))
-    monkeypatch.setenv("CODERED_UI_PRINCIPAL", "demo")
-    monkeypatch.setenv("CODERED_API_URL", "http://localhost:8000")
+    monkeypatch.setenv("FRAUD_CASCADE_QML_API_KEYS", json.dumps({"demo": "z" * 32}))
+    monkeypatch.setenv("FRAUD_CASCADE_QML_UI_PRINCIPAL", "demo")
+    monkeypatch.setenv("FRAUD_CASCADE_QML_API_URL", "http://localhost:8000")
     with patch("app.client.build_opener") as opener:
         for code, data, expected in [
-            (401, b"bad response", "CODERED_API_KEYS"),
+            (401, b"bad response", "FRAUD_CASCADE_QML_API_KEYS"),
             (422, b'{"detail":"Row 7: incorrect column count"}', "row 7"),
         ]:
             opener.return_value.open.side_effect = HTTPError(

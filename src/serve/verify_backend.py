@@ -26,16 +26,16 @@ def main():
     root=(SOURCE/'runs'/args.run).resolve()
     if not root.is_relative_to(SOURCE/'runs'):
         raise ValueError('Run must be inside runs/')
-    os.environ['CODERED_RUN_ROOT']=str(root)
+    os.environ['FRAUD_CASCADE_QML_RUN_ROOT']=str(root)
     from src.serve.api import Transaction,score as offline_score
     samples=[{'Time':0,'Amount':1,'V':[0.0]*28},
              {'Time':60,'Amount':20,'V':[.1]*28},
              {'Time':86401,'Amount':100,'V':[-.1]*28}]
     expected=[offline_score(Transaction(**row)) for row in samples]
     key=secrets.token_urlsafe(32)
-    with tempfile.TemporaryDirectory(prefix='codered-backend-') as directory:
-        env={**os.environ,'CODERED_API_KEYS':json.dumps({'verification':key}),
-             'CODERED_STORAGE':directory,'CODERED_MODEL_RUNS':json.dumps({'default':args.run})}
+    with tempfile.TemporaryDirectory(prefix='fraud-cascade-qml-backend-') as directory:
+        env={**os.environ,'FRAUD_CASCADE_QML_API_KEYS':json.dumps({'verification':key}),
+             'FRAUD_CASCADE_QML_STORAGE':directory,'FRAUD_CASCADE_QML_MODEL_RUNS':json.dumps({'default':args.run})}
         with socket.socket() as sock:
             sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
         base=f'http://127.0.0.1:{port}'

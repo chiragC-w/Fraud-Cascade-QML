@@ -1,6 +1,6 @@
 # Decision log
 
-- The project lives in `codered` because the repository root contains unrelated projects.
+- The project lives in `fraud-cascade-qml` because the repository root contains unrelated projects.
 - The default backend is ideal Qiskit statevector simulation. Hardware is off.
 - The default data source is the manually supplied ULB CSV; absent that file, generated data are labelled `SYNTHETIC - not ULB data`.
 - The random stratified split is primary; the time ordered split is a robustness check.

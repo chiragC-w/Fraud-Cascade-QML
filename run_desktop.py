@@ -67,7 +67,7 @@ def serve(args):
     instance = secrets.token_hex(16)
     signal = HOME / instance
     focus = HOME / (instance + ".focus")
-    endpoint = urlsplit(os.environ["CODERED_API_URL"])
+    endpoint = urlsplit(os.environ["FRAUD_CASCADE_QML_API_URL"])
     if endpoint.scheme == "http" and endpoint.hostname in ("127.0.0.1", "localhost"):
         os.environ["DESK_API_PORT"] = str(endpoint.port or 8000)
     os.environ.setdefault("STUDIO_API_KEY", secrets.token_hex(32))
@@ -76,9 +76,9 @@ def serve(args):
         DESK_DEMO=str(int(not args.run)),
         DJANGO_SETTINGS_MODULE="app.portal.settings",
         DJANGO_DEBUG="0",
-        CODERED_API_URL="http://127.0.0.1:0",
+        FRAUD_CASCADE_QML_API_URL="http://127.0.0.1:0",
     )
-    os.environ.pop("CODERED_RUN_ROOT", None)
+    os.environ.pop("FRAUD_CASCADE_QML_RUN_ROOT", None)
     if args.run:
         selected = (ROOT / "runs" / args.run).resolve()
         if (
@@ -86,7 +86,7 @@ def serve(args):
             or not (selected / "complete.json").is_file()
         ):
             raise RuntimeError("Select a completed run below runs/ using --run.")
-        os.environ["CODERED_RUN_ROOT"] = str(selected)
+        os.environ["FRAUD_CASCADE_QML_RUN_ROOT"] = str(selected)
     proc = server = None
     try:
         if not args.offline:
@@ -104,17 +104,17 @@ def serve(args):
                     if proc.poll() is not None:
                         break
                     if probe(url + "/health", instance):
-                        os.environ["CODERED_API_URL"] = url
+                        os.environ["FRAUD_CASCADE_QML_API_URL"] = url
                         break
                     time.sleep(0.25)
-                if os.environ["CODERED_API_URL"].endswith(":0"):
+                if os.environ["FRAUD_CASCADE_QML_API_URL"].endswith(":0"):
                     print(
                         "Backend not ready. Opening manual desk. Run doctor.",
                         flush=True,
                     )
         if stopping.is_set():
             return
-        if args.container and os.environ["CODERED_API_URL"].endswith(":0"):
+        if args.container and os.environ["FRAUD_CASCADE_QML_API_URL"].endswith(":0"):
             raise RuntimeError("Container inference service failed to start")
         server = create_server(
             StaticFilesHandler(get_wsgi_application()),
@@ -134,7 +134,7 @@ def serve(args):
             "pid": os.getpid(),
             "backend_pid": proc.pid if proc else None,
             "url": url,
-            "api": os.environ["CODERED_API_URL"],
+            "api": os.environ["FRAUD_CASCADE_QML_API_URL"],
             "run": args.run or "simulator",
             "offline": args.offline,
         }
@@ -335,5 +335,5 @@ if __name__ == "__main__":
         if sys.stdout is None and os.name == "nt":
             import ctypes
 
-            ctypes.windll.user32.MessageBoxW(None, f"{exc}\n{LOG}", "CodeRed", 16)
+            ctypes.windll.user32.MessageBoxW(None, f"{exc}\n{LOG}", "Fraud-Cascade-QML", 16)
         raise

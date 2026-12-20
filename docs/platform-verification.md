@@ -1,4 +1,4 @@
-# CodeRed platform verification
+# Fraud-Cascade-QML platform verification
 
 ## Windows verification, 20 December 2026
 
@@ -6,11 +6,11 @@ After adding the audit hardening (bounded failed-auth audit writes, audit retent
 
 | Command | Result | Time |
 | --- | --- | --- |
-| `python -m pytest tests -q` | 189 passed | 27.32 s |
-| `python frontend/manage.py test` | 42 OK | 10.139 s |
-| `python -m django test app.portal.tests --settings=app.portal.settings` | 6 OK | 1.095 s |
+| `python -m pytest tests -q` | 194 passed | 37.22 s |
+| `python frontend/manage.py test` | 42 OK | 9.336 s |
+| `python -m django test app.portal.tests --settings=app.portal.settings` | 6 OK | 0.548 s |
 
-Pytest emitted one deprecation warning for Starlette's use of the AnyIO `BlockingPortal` alias. Both Django system checks reported no issues.
+Pytest emitted warnings for FastAPI's deprecated OpenTelemetry logs import, Starlette's `httpx` TestClient deprecation and scikit-learn's `C` parameter deprecation in the baseline test. Both Django system checks reported no issues.
 
 Recent regression coverage includes the following checks.
 
@@ -20,7 +20,7 @@ Recent regression coverage includes the following checks.
 
 ## Platform checks, 18 December 2026
 
-The following checks predate the workspace changes. The [v0.1.0 tag workflow](https://github.com/chiragC-w/credit-codered/actions/runs/50496387546) subsequently passed on Windows, Ubuntu and macOS, including Docker and security checks. That workflow covered the tagged release. The workspace changes above were verified locally on Windows.
+The following checks predate the workspace changes. The [v0.1.0 tag workflow](https://github.com/chiragC-w/Fraud-Cascade-QML/actions/runs/50496387546) subsequently passed on Windows, Ubuntu and macOS, including Docker and security checks. That workflow covered the tagged release. The workspace changes above were verified locally on Windows.
 
 Commands used the project virtual environment. Windows used Python 3.13.17. The Linux check used Python 3.13 in a disposable Debian container with networking disabled, a source archive without local credentials or runs, and the frozen image's installed packages.
 
@@ -48,8 +48,8 @@ The HTTP checks covered readiness, API health, static assets, dataset, benchmark
 
 Docker Desktop initially had a stopped Linux engine. After `docker desktop start`, Engine 29.10.2 and Compose 5.8.1 were available. Both `docker compose config --quiet` and the equivalent with `-f docker-compose.yml -f docker-compose.frozen.yml` succeeded.
 
-* The simulator project used `docker compose -p coderedp4 up --build -d --wait --wait-timeout 120` with `CODERED_PORT=18081`. Both services became healthy. The host and in-container smoke checks passed. Both processes ran as UID/GID 10001. Only the API could write credentials, the portal could write its workspace, and neither could write runs or see the host environment file.
-* The frozen project used `docker compose -p coderedfrozenp4 -f docker-compose.yml -f docker-compose.frozen.yml up --build -d --wait --wait-timeout 180` with `CODERED_PORT=18082` and `CODERED_RUN_PATH=./runs/demo`. Both services became healthy and host scoring passed. The build began before the startup fix. A second run recreated the stack with the revised API and smoke modules mounted read-only. The in-container check passed and the API could not write the mounted completion marker. No application exceptions or warnings appeared in that log check. Pip emitted a build-time root installation warning during image construction.
+* The simulator project used `docker compose -p fraud-cascade-qmlp4 up --build -d --wait --wait-timeout 120` with `FRAUD_CASCADE_QML_PORT=18081`. Both services became healthy. The host and in-container smoke checks passed. Both processes ran as UID/GID 10001. Only the API could write credentials, the portal could write its workspace, and neither could write runs or see the host environment file.
+* The frozen project used `docker compose -p fraud-cascade-qmlfrozenp4 -f docker-compose.yml -f docker-compose.frozen.yml up --build -d --wait --wait-timeout 180` with `FRAUD_CASCADE_QML_PORT=18082` and `FRAUD_CASCADE_QML_RUN_PATH=./runs/demo`. Both services became healthy and host scoring passed. The build began before the startup fix. A second run recreated the stack with the revised API and smoke modules mounted read-only. The in-container check passed and the API could not write the mounted completion marker. No application exceptions or warnings appeared in that log check. Pip emitted a build-time root installation warning during image construction.
 * Both projects were stopped with `docker compose down`. Named volumes were retained. The workflow now checks frozen Compose scoring on a disposable copy of the Ubuntu runner's synthetic demo alongside the independent simulator job.
 * `actionlint .github/workflows/ci.yaml` passed. Ruff lint and format checks passed for the stack, smoke, integrity, studio API and portability tests.
 

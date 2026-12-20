@@ -6,19 +6,19 @@ $desktop = [Environment]::GetFolderPath('Desktop')
 $cardIcon = Join-Path $PSScriptRoot 'launcher\visa-classic.ico'
 $shell = New-Object -ComObject WScript.Shell
 $launcher = '"' + (Join-Path $PSScriptRoot 'run_desktop.py') + '"'
-$link = $shell.CreateShortcut((Join-Path $desktop 'CodeRed start.lnk'))
+$linkPath = Join-Path $desktop 'Fraud-Cascade-QML start.lnk'
+$link = $shell.CreateShortcut($linkPath)
 $link.TargetPath = $windowless
 $link.Arguments = "$launcher start"
 $link.WorkingDirectory = $PSScriptRoot
 $link.IconLocation = "$cardIcon,0"
-$link.Description = "credit card fraud detection run"
+$link.Description = "Fraud-Cascade-QML research portal"
 $link.Save()
 
-# Only retire the legacy stop link pointing to this installation.
-$legacyPath = Join-Path $desktop 'CodeRed stop.lnk'
-if (Test-Path -LiteralPath $legacyPath -PathType Leaf) {
-    $legacy = $shell.CreateShortcut($legacyPath)
-    if ($legacy.Arguments -eq "$launcher stop" -and $legacy.WorkingDirectory -eq $PSScriptRoot) {
-        Remove-Item -LiteralPath $legacyPath
+# Only retire other launcher links pointing to this installation, including old names.
+Get-ChildItem -LiteralPath $desktop -Filter '*.lnk' -File | Where-Object { $_.FullName -ne $linkPath } | ForEach-Object {
+    $existing = $shell.CreateShortcut($_.FullName)
+    if ($existing.WorkingDirectory -eq $PSScriptRoot -and $existing.Arguments -in @("$launcher start", "$launcher stop")) {
+        Remove-Item -LiteralPath $_.FullName
     }
 }

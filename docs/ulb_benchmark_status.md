@@ -4,7 +4,7 @@
 
 Both prior reduced-run train/validation/test index arrays exactly match the cancelled full run's stratified and chronological definitions. The new run checks the same reference again before any training. This is evidence from the pipeline and saved artifacts, not an OS-wide audit of file access.
 
-Raw CSV remains gitignored at `codered/.gitignore:4`. SHA-256: `76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89`. Original rows: 284807, frauds: 492; exact deduplication removes 1081 rows including 19 frauds, leaving 283726 rows and 473 frauds. No historical frozen experiment was changed.
+Raw CSV remains gitignored at `fraud-cascade-qml/.gitignore:4`. SHA-256: `76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89`. Original rows: 284807, frauds: 492; exact deduplication removes 1081 rows including 19 frauds, leaving 283726 rows and 473 frauds. No historical frozen experiment was changed.
 
 ## New run and preregistered deviations
 

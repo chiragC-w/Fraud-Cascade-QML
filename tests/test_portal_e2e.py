@@ -33,7 +33,7 @@ def test_portal_upload_through_export(tmp_path):
         env={
             k: v
             for k, v in os.environ.items()
-            if not k.startswith(("CODERED_", "DJANGO_", "DESK_", "STUDIO_"))
+            if not k.startswith(("FRAUD_CASCADE_QML_", "DJANGO_", "DESK_", "STUDIO_"))
         },
     )
     assert (tmp_path / "service-data/desktop/practice.sqlite3").is_file()

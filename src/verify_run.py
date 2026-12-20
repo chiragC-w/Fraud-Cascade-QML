@@ -21,7 +21,7 @@ def main():
     root = run_path(args.run_id)
     if not (root / "complete.json").exists():
         parser.error("Run is incomplete")
-    os.environ["CODERED_RUN_ROOT"] = str(root.resolve())
+    os.environ["FRAUD_CASCADE_QML_RUN_ROOT"] = str(root.resolve())
     import numpy as np
     from src.common import config, sha256
     from src.evaluate.final import _metrics, _verify_freeze
@@ -44,9 +44,9 @@ def main():
     payload = {"Time": 0, "Amount": 1, "V": [0.0]*28}
     expected = score(Transaction(**payload))
     key = secrets.token_urlsafe(32)
-    storage = tempfile.TemporaryDirectory(prefix="codered-verify-")
-    os.environ["CODERED_API_KEYS"] = json.dumps({"verification": key})
-    os.environ["CODERED_STORAGE"] = storage.name
+    storage = tempfile.TemporaryDirectory(prefix="fraud-cascade-qml-verify-")
+    os.environ["FRAUD_CASCADE_QML_API_KEYS"] = json.dumps({"verification": key})
+    os.environ["FRAUD_CASCADE_QML_STORAGE"] = storage.name
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]

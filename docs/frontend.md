@@ -1,27 +1,27 @@
 # Phase 5: Streamlit research console
 
-The frontend is under `app/` and reuses `src/serve`. No new packages were added or upgraded. The existing pinned Streamlit, pandas, FastAPI and test stack plus Python standard library provide the implementation. This standalone integration is based on main `5c04ef3`, including Stage 2 `748ecf0`, and carries Phase 5 from codered `2318e7f`. Only the two authorized project directories were accessed.
+The frontend is under `app/` and reuses `src/serve`. No new packages were added or upgraded. The existing pinned Streamlit, pandas, FastAPI and test stack plus Python standard library provide the implementation. This standalone integration is based on main `5c04ef3`, including Stage 2 `748ecf0`, and carries Phase 5 from fraud-cascade-qml `2318e7f`. Only the two authorized project directories were accessed.
 
-## Original Phase 5 inspection (codered history)
+## Original Phase 5 inspection (fraud-cascade-qml history)
 
-At the start of this task, the local rollback left only a single-transaction Streamlit demo and the legacy unauthenticated API. The earlier codered backend was available in Git history but absent from this checkout. Frozen ULB artifacts and saved results remained on disk. The historical audit and completed ULB report were restored and read; the audit describes its original snapshot, not current acceptance.
+At the start of this task, the local rollback left only a single-transaction Streamlit demo and the legacy unauthenticated API. The earlier fraud-cascade-qml backend was available in Git history but absent from this checkout. Frozen ULB artifacts and saved results remained on disk. The historical audit and completed ULB report were restored and read; the audit describes its original snapshot, not current acceptance.
 
-The console needed dataset upload/validation/preview, durable scoring, owner-scoped summaries/search/details, timestamped analyst reviews, model comparison with uncertainty, saved-only diagnostics and auditable exports. The codered-only backend from commit `2d8ddf8` was restored and extended for those queries. Training, evaluation and frozen artifacts were not changed.
+The console needed dataset upload/validation/preview, durable scoring, owner-scoped summaries/search/details, timestamped analyst reviews, model comparison with uncertainty, saved-only diagnostics and auditable exports. The fraud-cascade-qml-only backend from commit `2d8ddf8` was restored and extended for those queries. Training, evaluation and frozen artifacts were not changed.
 
 ## Launch on Windows without make
 
 Run all commands from `<repo-root>` with the existing environment installed from `requirements.txt`. Set credentials through your shell/secret manager, never a source file. For a local temporary principal, this PowerShell assignment generates a key without displaying it:
 
 ```powershell
-$env:CODERED_API_KEYS = & .venv\Scripts\python.exe -c "import json,secrets; print(json.dumps({'analyst':secrets.token_urlsafe(32)}))"
-$env:CODERED_UI_PRINCIPAL = 'analyst'
-$env:CODERED_MODEL_RUNS = '{"default":"ulb-20261212-resumable/stratified","temporal":"ulb-20261212-resumable/time_ordered"}'
+$env:FRAUD_CASCADE_QML_API_KEYS = & .venv\Scripts\python.exe -c "import json,secrets; print(json.dumps({'analyst':secrets.token_urlsafe(32)}))"
+$env:FRAUD_CASCADE_QML_UI_PRINCIPAL = 'analyst'
+$env:FRAUD_CASCADE_QML_MODEL_RUNS = '{"default":"ulb-20261212-resumable/stratified","temporal":"ulb-20261212-resumable/time_ordered"}'
 .venv\Scripts\python.exe -m app.launch
 ```
 
 Open `http://127.0.0.1:8501`. Both child services inherit the environment; keys never enter browser widgets. Ctrl+C stops both processes. Logs go to a new folder inside `service-data/`. Optional `--api-port` and `--ui-port` select distinct local ports. Keep the same principal name to access its persisted records after key rotation. Model artifacts must already exist locally; the launcher never trains or downloads them.
 
-For separately managed services, use `python -m uvicorn src.serve.api:app --host 127.0.0.1 --port 8000` and `python -m streamlit run app/streamlit_demo.py --server.address 127.0.0.1 --server.headless true`, with the same environment in both. `CODERED_API_URL` configures the frontend API endpoint; HTTP is permitted only for loopback hosts, HTTPS for trusted operator endpoints. Redirects are refused to prevent forwarding keys. Multiple API principals require explicit `CODERED_UI_PRINCIPAL`. Raw HTTP errors and response bodies are not displayed because they could contain credentials.
+For separately managed services, use `python -m uvicorn src.serve.api:app --host 127.0.0.1 --port 8000` and `python -m streamlit run app/streamlit_demo.py --server.address 127.0.0.1 --server.headless true`, with the same environment in both. `FRAUD_CASCADE_QML_API_URL` configures the frontend API endpoint; HTTP is permitted only for loopback hosts, HTTPS for trusted operator endpoints. Redirects are refused to prevent forwarding keys. Multiple API principals require explicit `FRAUD_CASCADE_QML_UI_PRINCIPAL`. Raw HTTP errors and response bodies are not displayed because they could contain credentials.
 
 ## Pages and evidence provenance
 
@@ -36,7 +36,7 @@ All screens carry **Research prototype; not validated for operational use**. Dat
 
 ## Original Phase 5 verification (2318e7f; historical evidence)
 
-Commands executed inside codered:
+Commands executed inside fraud-cascade-qml:
 
 ```powershell
 .venv\Scripts\python.exe -m pip check
@@ -82,7 +82,7 @@ Commands executed from the standalone clone using the existing interpreter at `.
 <python> -m pip check
 ```
 
-For the legacy backend verifier, process-local TEMP/TMP pointed inside `credit-codered-work/service-data/pr-verification/temp`, so all temporary runtime data stayed inside the authorized clone.
+For the legacy backend verifier, process-local TEMP/TMP pointed inside `fraud-cascade-qml-work/service-data/pr-verification/temp`, so all temporary runtime data stayed inside the authorized clone.
 
 - **Quantum verifier passed:** three fixed synthetic inputs matched legacy offline cascade inference within the unchanged strict `1e-12` tolerance. A 1000-row job was killed after three committed rows, resumed and completed exactly once. Auth rejection, invalid upload, label separation, review/audit persistence and absence of the API key from SQLite all passed.
 - **Classical-default verifier passed:** unqualified POST `/score` remained classical and matched independently calculated offline Stage-1 scores exactly on three fixed synthetic inputs (maximum absolute error 0.0); decisions matched the frozen Stage-1 threshold. A 300-row job was killed after five committed rows and resumed without duplicates. Reviews survived another restart and appeared in export. No new parity check was needed; this was already implemented in `app.verify_flow`.

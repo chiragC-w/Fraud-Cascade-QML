@@ -8,20 +8,20 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 KEYS = {
-    "CODERED_REQUIRE_SECRETS",
-    "CODERED_ALLOW_REMOTE_PORTAL",
-    "CODERED_ALLOW_MULTI_WORKER",
-    "CODERED_TRUSTED_PROXIES",
-    "CODERED_AUTH_AUDIT_LIMIT",
-    "CODERED_AUDIT_RETENTION_DAYS",
-    "CODERED_ADMIN_KEY",
-    "CODERED_RATE_LIMIT",
-    "CODERED_API_URL",
-    "CODERED_API_KEYS",
-    "CODERED_UI_PRINCIPAL",
-    "CODERED_MODEL_RUNS",
-    "CODERED_RUN_ROOT",
-    "CODERED_STORAGE",
+    "FRAUD_CASCADE_QML_REQUIRE_SECRETS",
+    "FRAUD_CASCADE_QML_ALLOW_REMOTE_PORTAL",
+    "FRAUD_CASCADE_QML_ALLOW_MULTI_WORKER",
+    "FRAUD_CASCADE_QML_TRUSTED_PROXIES",
+    "FRAUD_CASCADE_QML_AUTH_AUDIT_LIMIT",
+    "FRAUD_CASCADE_QML_AUDIT_RETENTION_DAYS",
+    "FRAUD_CASCADE_QML_ADMIN_KEY",
+    "FRAUD_CASCADE_QML_RATE_LIMIT",
+    "FRAUD_CASCADE_QML_API_URL",
+    "FRAUD_CASCADE_QML_API_KEYS",
+    "FRAUD_CASCADE_QML_UI_PRINCIPAL",
+    "FRAUD_CASCADE_QML_MODEL_RUNS",
+    "FRAUD_CASCADE_QML_RUN_ROOT",
+    "FRAUD_CASCADE_QML_STORAGE",
     "STUDIO_API_KEY",
     "DJANGO_DEBUG",
     "DJANGO_SECRET_KEY",
@@ -42,7 +42,7 @@ def enabled(name, env=None):
 
 
 def require_single_worker():
-    if enabled("CODERED_ALLOW_MULTI_WORKER"):
+    if enabled("FRAUD_CASCADE_QML_ALLOW_MULTI_WORKER"):
         return
     for name in ("WEB_CONCURRENCY", "UVICORN_WORKERS"):
         try:
@@ -96,7 +96,7 @@ def _credentials(path):
     try:
         raw = path.read_bytes()
         _parse_env(path, raw.decode("utf-8-sig"), values, private=True)
-        owners = json.loads(values["CODERED_API_KEYS"])
+        owners = json.loads(values["FRAUD_CASCADE_QML_API_KEYS"])
         if (
             not isinstance(owners, dict)
             or not owners
@@ -106,8 +106,8 @@ def _credentials(path):
         keys = [values["STUDIO_API_KEY"], *owners.values()]
         if "DJANGO_SECRET_KEY" in values:
             keys.append(values["DJANGO_SECRET_KEY"])
-        if "CODERED_ADMIN_KEY" in values:
-            keys.append(values["CODERED_ADMIN_KEY"])
+        if "FRAUD_CASCADE_QML_ADMIN_KEY" in values:
+            keys.append(values["FRAUD_CASCADE_QML_ADMIN_KEY"])
         if not all(
             isinstance(k, str) and len(k.strip()) >= 32 and k.isprintable()
             for k in keys
@@ -118,7 +118,7 @@ def _credentials(path):
     except (KeyError, OSError, ValueError, RecursionError):
         raise ValueError(
             f"Invalid or unreadable {CREDENTIALS}. Restore a trusted copy with valid "
-            "STUDIO_API_KEY and CODERED_API_KEYS entries and keys of at least 32 characters. "
+            "STUDIO_API_KEY and FRAUD_CASCADE_QML_API_KEYS entries and keys of at least 32 characters. "
             "For fresh local credentials, move the file aside and rerun setup."
         ) from None
     return raw, values
@@ -134,21 +134,21 @@ def load_env(root=ROOT, env=None):
     if private.exists():
         _, values = _credentials(private)
         for name, value in values.items():
-            if name == "DJANGO_SECRET_KEY" and enabled("CODERED_REQUIRE_SECRETS", env):
+            if name == "DJANGO_SECRET_KEY" and enabled("FRAUD_CASCADE_QML_REQUIRE_SECRETS", env):
                 continue
             env.setdefault(name, value)
-    env.setdefault("CODERED_API_URL", "http://127.0.0.1:8000")
-    if "CODERED_UI_PRINCIPAL" not in env:
+    env.setdefault("FRAUD_CASCADE_QML_API_URL", "http://127.0.0.1:8000")
+    if "FRAUD_CASCADE_QML_UI_PRINCIPAL" not in env:
         try:
-            owners = json.loads(env.get("CODERED_API_KEYS", "{}"))
+            owners = json.loads(env.get("FRAUD_CASCADE_QML_API_KEYS", "{}"))
         except (ValueError, TypeError):
             owners = None
         if isinstance(owners, dict) and len(owners) == 1:
-            env["CODERED_UI_PRINCIPAL"] = next(iter(owners))
+            env["FRAUD_CASCADE_QML_UI_PRINCIPAL"] = next(iter(owners))
         elif not owners:
-            env["CODERED_UI_PRINCIPAL"] = "analyst"
-    if not env.get("CODERED_RUN_ROOT"):
-        env.setdefault("CODERED_MODEL_RUNS", '{"default":"demo"}')
+            env["FRAUD_CASCADE_QML_UI_PRINCIPAL"] = "analyst"
+    if not env.get("FRAUD_CASCADE_QML_RUN_ROOT"):
+        env.setdefault("FRAUD_CASCADE_QML_MODEL_RUNS", '{"default":"demo"}')
 
 
 def ensure_env(root=ROOT):
@@ -159,9 +159,9 @@ def ensure_env(root=ROOT):
     template = (root / ".env.example").read_text(encoding="utf-8-sig")
     # Older installations generated a single key owned by "local". Preserve
     # account identity and let the existing single-key resolver choose it.
-    if (root / CREDENTIALS).exists() or os.getenv("CODERED_API_KEYS"):
+    if (root / CREDENTIALS).exists() or os.getenv("FRAUD_CASCADE_QML_API_KEYS"):
         template = template.replace(
-            "CODERED_UI_PRINCIPAL=analyst", "# CODERED_UI_PRINCIPAL=analyst"
+            "FRAUD_CASCADE_QML_UI_PRINCIPAL=analyst", "# FRAUD_CASCADE_QML_UI_PRINCIPAL=analyst"
         )
     try:
         fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
@@ -199,7 +199,7 @@ def ensure_credentials(root=ROOT, *, principal="analyst"):
             else:
                 owners = json.dumps({principal: secrets.token_hex(32)})
                 stream.write(f"STUDIO_API_KEY={secrets.token_hex(32)}\n".encode())
-                stream.write(f"CODERED_API_KEYS={owners}\n".encode())
+                stream.write(f"FRAUD_CASCADE_QML_API_KEYS={owners}\n".encode())
             stream.write(f"DJANGO_SECRET_KEY={secrets.token_urlsafe(48)}\n".encode())
         _credentials(pending)
         os.replace(pending, path)
@@ -213,11 +213,11 @@ def selected_run(root=ROOT, env=None):
     if env.get("DESK_DEMO") == "1":
         return None
     runs = (root / "runs").resolve()
-    if env.get("CODERED_RUN_ROOT"):
-        path = (root / env["CODERED_RUN_ROOT"]).resolve()
+    if env.get("FRAUD_CASCADE_QML_RUN_ROOT"):
+        path = (root / env["FRAUD_CASCADE_QML_RUN_ROOT"]).resolve()
     else:
         try:
-            choices = json.loads(env.get("CODERED_MODEL_RUNS") or "{}")
+            choices = json.loads(env.get("FRAUD_CASCADE_QML_MODEL_RUNS") or "{}")
             if not isinstance(choices, dict):
                 raise TypeError
             name = choices.get("default", "demo")
@@ -225,7 +225,7 @@ def selected_run(root=ROOT, env=None):
                 raise ValueError
         except (ValueError, TypeError):
             raise ValueError(
-                'Use CODERED_MODEL_RUNS={"default":"demo"} or a completed run ID.'
+                'Use FRAUD_CASCADE_QML_MODEL_RUNS={"default":"demo"} or a completed run ID.'
             ) from None
         path = (runs / name).resolve()
         if name == "demo" and not path.exists():
@@ -236,6 +236,6 @@ def selected_run(root=ROOT, env=None):
         or not (path / "complete.json").is_file()
     ):
         raise ValueError(
-            "Configured run is incomplete or outside runs/. Check CODERED_RUN_ROOT and CODERED_MODEL_RUNS."
+            "Configured run is incomplete or outside runs/. Check FRAUD_CASCADE_QML_RUN_ROOT and FRAUD_CASCADE_QML_MODEL_RUNS."
         )
     return path
