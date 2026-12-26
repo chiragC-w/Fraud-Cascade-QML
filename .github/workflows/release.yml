@@ -73,7 +73,7 @@ jobs:
               --exit-code 1 "$IMAGE@$DIGEST" || status=1
           done
           exit "$status"
-      - uses: sigstore/cosign-installer@v4.1.0
+      - uses: sigstore/cosign-installer@v4.1.4
       - name: Sign the index and promote the same digest
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
@@ -127,7 +127,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: synthetic-demo
-      - uses: sigstore/cosign-installer@v4.1.0
+      - uses: sigstore/cosign-installer@v4.1.4
       - name: Sign and verify the synthetic demo archive
         run: |
           sha256sum demo-run.tar.zst > demo-run.tar.zst.sha256
