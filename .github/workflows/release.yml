@@ -61,7 +61,7 @@ jobs:
           sbom: true
           provenance: mode=max
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
-      - uses: aquasecurity/setup-trivy@e07451d2e059ed86c2870430ea286b3a9e0bf241
+      - uses: aquasecurity/setup-trivy@a0e5e8d8f5936915ac0292775f38a64d6fabe7a7
       - name: Scan both platforms with Trivy
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
